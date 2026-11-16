@@ -1,0 +1,510 @@
+/* =====================================================================
+   core.js — النواة المشتركة بين كل الصفحات
+   ===================================================================== */
+(function () {
+  "use strict";
+  const A = (window.App = { views: {}, V: {} });
+  const COLS = window.COLS;
+
+  /* ───────────────────────── أدوات عامة ───────────────────────── */
+  const $ = (s, r) => (r || document).querySelector(s);
+  const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
+  A.$ = $; A.$$ = $$;
+  const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+  const esc = v => String(v == null ? "" : v).replace(/[&<>"']/g, c => ESC[c]);
+  A.esc = esc;
+  A.debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
+  A.raf = fn => { let q = false; return () => { if (q) return; q = true; requestAnimationFrame(() => { q = false; fn(); }); }; };
+  A.uid = () => Math.random().toString(36).slice(2, 10);
+
+  const MONTHS = ["كانون الثاني", "شباط", "آذار", "نيسان", "أيار", "حزيران", "تموز", "آب", "أيلول", "تشرين الأول", "تشرين الثاني", "كانون الأول"];
+  A.MONTHS = MONTHS;
+  const p2 = n => String(n).padStart(2, "0");
+  A.today = () => { const d = new Date(); return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`; };
+  A.monthKey = d => { d = d || new Date(); if (typeof d === "string") return d.slice(0, 7); return `${d.getFullYear()}-${p2(d.getMonth() + 1)}`; };
+  A.addMonths = (key, n) => { let [y, m] = key.split("-").map(Number); m = m - 1 + n; y += Math.floor(m / 12); m = ((m % 12) + 12) % 12; return `${y}-${p2(m + 1)}`; };
+  A.diffMonths = (a, b) => { const [y1, m1] = a.split("-").map(Number), [y2, m2] = b.split("-").map(Number); return (y1 - y2) * 12 + (m1 - m2); };
+  A.fmtMonth = key => { if (!key) return "—"; const [y, m] = key.split("-").map(Number); return `${MONTHS[m - 1]} ${y}`; };
+  A.fmtMonthShort = key => { const [y, m] = key.split("-").map(Number); return `${MONTHS[m - 1]}`; };
+  A.fmtDate = s => { if (!s) return "—"; const [y, m, d] = String(s).slice(0, 10).split("-"); return `${d}/${m}/${y}`; };
+  A.toDate = t => { if (!t) return null; if (t.toDate) return t.toDate(); if (typeof t === "number") return new Date(t); if (t instanceof Date) return t; return null; };
+  A.fmtDateTime = t => { const d = A.toDate(t); if (!d) return "—"; return `${p2(d.getDate())}/${p2(d.getMonth() + 1)}/${d.getFullYear()} ${p2(d.getHours())}:${p2(d.getMinutes())}`; };
+  A.ago = t => {
+    const d = A.toDate(t); if (!d) return "الآن"; const s = Math.max(0, (Date.now() - d.getTime()) / 1000);
+    if (s < 45) return "الآن"; if (s < 3600) return `منذ ${Math.floor(s / 60)} د`; if (s < 86400) return `منذ ${Math.floor(s / 3600)} س`;
+    if (s < 86400 * 7) return `منذ ${Math.floor(s / 86400)} يوم`; return A.fmtDate(`${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`);
+  };
+  const nf = new Intl.NumberFormat("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+  A.num = n => nf.format(Number(n) || 0);
+  /* ── العملات: دولار، ليرة تركية، ليرة سورية (لا تُجمع معاً أبداً — كل عملة لها مجموعها) ── */
+  A.CUR = { USD: { sym: "$", name: "دولار أمريكي", pre: true }, TRY: { sym: "₺", name: "ليرة تركية", pre: true }, SYP: { sym: "ل.س", name: "ليرة سورية", pre: false } };
+  A.CURS = ["USD", "TRY", "SYP"];
+  A.defCur = () => (A.S.settings.defaultCurrency && A.CUR[A.S.settings.defaultCurrency] ? A.S.settings.defaultCurrency : "USD");
+  A.curOf = x => (x && x.currency && A.CUR[x.currency] ? x.currency : A.defCur());
+  A.moneyT = (n, cur) => { cur = cur || A.defCur(); const c = A.CUR[cur] || { sym: cur, pre: false }, v = A.num(Math.abs(n)), neg = n < 0 ? "-" : ""; return c.pre ? `${neg}${c.sym}${v}` : `${neg}${v} ${c.sym}`; };
+  A.money = (n, cur) => `<span class="num">${esc(A.moneyT(n, cur))}</span>`;
+  A.sumBy = (arr, amt, curf) => { const o = {}; arr.forEach(x => { const c = curf ? curf(x) : A.curOf(x); o[c] = (o[c] || 0) + (Number(amt(x)) || 0); }); return o; };
+  A.curEntries = o => { const ks = Object.keys(o || {}).filter(k => Math.abs(o[k]) > 0.0001); ks.sort((a, b) => (A.CURS.indexOf(a) + 9) % 9 - (A.CURS.indexOf(b) + 9) % 9); return ks.map(k => [k, o[k]]); };
+  A.hasAmt = o => A.curEntries(o).length > 0;
+  A.mmT = (o, sep) => { const e = A.curEntries(o); return e.length ? e.map(([c, v]) => A.moneyT(v, c)).join(sep || " + ") : A.moneyT(0); };
+  A.mm = o => { const e = A.curEntries(o); return e.length ? e.map(([c, v]) => `<span class="num mm">${esc(A.moneyT(v, c))}</span>`).join("") : `<span class="num mm">${esc(A.moneyT(0))}</span>`; };
+  A.METHODS = { cash: "نقداً", shamcash: "شام كاش" };
+  A.methodLabel = m => A.METHODS[m] || ({ transfer: "حوالة", other: "أخرى" }[m]) || "—";
+  A.curSelect = (name, val) => `<select class="select" name="${name}">${A.CURS.map(c => `<option value="${c}" ${val === c ? "selected" : ""}>${A.CUR[c].name} (${A.CUR[c].sym})</option>`).join("")}</select>`;
+  A.initials = n => { const p = String(n || "?").trim().split(/\s+/); return (p[0][0] + (p[1] ? p[1][0] : "")).toUpperCase(); };
+  A.hue = s => { let h = 0; s = String(s || ""); for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 360; return h; };
+  A.avatarStyle = s => { const h = A.hue(s); return `background:linear-gradient(135deg,hsl(${h} 75% 55%),hsl(${(h + 50) % 360} 80% 52%))`; };
+  A.avatar = (name, cls, online) => `<span class="avatar ${cls || ""}" style="${A.avatarStyle(name)}">${esc(A.initials(name))}${online ? '<i class="dot"></i>' : ""}</span>`;
+  A.waLink = (phone, text) => { const d = String(phone || "").replace(/[^\d]/g, ""); return d ? `https://wa.me/${d}?text=${encodeURIComponent(text || "")}` : ""; };
+  A.sum = (arr, f) => arr.reduce((s, x) => s + (Number(f(x)) || 0), 0);
+  A.download = (name, content, type) => { const b = new Blob([content], { type: type || "text/plain" }); const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); };
+  A.csv = (name, rows) => { const body = rows.map(r => r.map(c => { c = c == null ? "" : String(c); return /[",\n]/.test(c) ? `"${c.replace(/"/g, '""')}"` : c; }).join(",")).join("\r\n"); A.download(name, "\ufeff" + body, "text/csv;charset=utf-8"); };
+
+  /* ───────────────────────── الأيقونات ───────────────────────── */
+  const P = {
+    home: '<path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/>',
+    users: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+    user: '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+    userplus: '<path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><path d="M20 8v6M23 11h-6"/>',
+    card: '<rect x="1" y="4" width="22" height="16" rx="2"/><path d="M1 10h22"/>',
+    file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8M10 9H8"/>',
+    chart: '<path d="M12 20V10M18 20V4M6 20v-4"/>',
+    activity: '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>',
+    sliders: '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',
+    bell: '<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>',
+    search: '<circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4z"/>',
+    trash: '<path d="M3 6h18"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>',
+    printer: '<path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/>',
+    phone: '<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/>',
+    chat: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+    logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5M21 12H9"/>',
+    x: '<path d="M18 6L6 18M6 6l12 12"/>',
+    check: '<path d="M20 6L9 17l-5-5"/>',
+    alert: '<path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><path d="M12 9v4M12 17h.01"/>',
+    info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>',
+    download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5M12 15V3"/>',
+    upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M17 8l-5-5-5 5M12 3v12"/>',
+    calendar: '<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',
+    shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
+    wifi: '<path d="M5 12.55a11 11 0 0 1 14.08 0M1.42 9a16 16 0 0 1 21.16 0M8.53 16.11a6 6 0 0 1 6.95 0M12 20h.01"/>',
+    moon: '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>',
+    sun: '<circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/>',
+    menu: '<path d="M3 12h18M3 6h18M3 18h18"/>',
+    right: '<path d="M9 18l6-6-6-6"/>', left: '<path d="M15 18l-6-6 6-6"/>', down: '<path d="M6 9l6 6 6-6"/>',
+    dollar: '<path d="M12 1v22"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>',
+    trend: '<path d="M23 6l-9.5 9.5-5-5L1 18"/><path d="M17 6h6v6"/>',
+    clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+    filter: '<path d="M22 3H2l8 9.46V19l4 2v-8.54L22 3z"/>',
+    copy: '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+    mail: '<path d="M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/><path d="M22 6l-10 7L2 6"/>',
+    lock: '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+    pin: '<path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/>',
+    zap: '<path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/>',
+    undo: '<path d="M1 4v6h6"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/>',
+    more: '<circle cx="12" cy="5" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="12" cy="19" r="1.2"/>',
+    eye: '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>',
+    eyeoff: '<path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19M14.12 14.12a3 3 0 1 1-4.24-4.24M1 1l22 22"/>',
+    receipt: '<path d="M4 2v20l3-2 3 2 3-2 3 2 3-2 1 .67V2l-1 .67L17 2l-3 2-3-2-3 2-3-2z"/><path d="M8 8h8M8 12h8M8 16h5"/>',
+    box: '<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><path d="M3.27 6.96L12 12.01l8.73-5.05M12 22.08V12"/>',
+    key: '<path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.78 7.78 5.5 5.5 0 0 1 7.78-7.78zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/>',
+    refresh: '<path d="M23 4v6h-6M1 20v-6h6"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>',
+    star: '<path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/>',
+    ext: '<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6M10 14L21 3"/>',
+    db: '<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/>'
+  };
+  A.ic = (n, cls) => `<svg class="ico ${cls || ""}" viewBox="0 0 24 24" aria-hidden="true">${P[n] || P.info}</svg>`;
+
+  /* ───────────────────────── الحالة العامة ───────────────────────── */
+  const DEFAULT_SETTINGS = {
+    companyName: "Harbnoush Network", companyPhone: "", companyAddress: "", defaultCurrency: "USD", invoicePrefix: "HN", activeYear: "2027",
+    invoiceFooter: "شكراً لثقتكم بنا.", staffCanDelete: false, dueDay: 10, plans: []
+  };
+  const S = (A.S = {
+    user: null, me: null, customers: [], payments: [], debts: [], allCustomers: [], allPayments: [], allDebts: [], _pay: [], _debt: [], _xPay: {}, _xDebt: {}, _subYear: "", year: "2027", logs: [], profiles: [], presence: {},
+    settings: { ...DEFAULT_SETTINGS }, cMap: {}, pMap: {}, agg: {}, ready: {}, notifs: [], logLimit: 400,
+    online: navigator.onLine, pending: false, sessionStart: Date.now()
+  });
+  const listeners = {};
+  A.on = (ev, fn) => { (listeners[ev] = listeners[ev] || []).push(fn); return () => { listeners[ev] = listeners[ev].filter(f => f !== fn); }; };
+  A.emit = (ev, d) => (listeners[ev] || []).slice().forEach(f => { try { f(d); } catch (e) { console.error(e); } });
+
+  A.can = act => {
+    const r = S.me && S.me.active !== false ? S.me.role : null;
+    if (!r) return false;
+    if (act === "write") return r === "admin" || r === "staff";
+    if (act === "delete") return r === "admin" || (r === "staff" && !!S.settings.staffCanDelete);
+    if (act === "admin") return r === "admin";
+    return true;
+  };
+  A.roleLabel = r => ({ admin: "مدير", staff: "موظف", viewer: "مراقب (قراءة فقط)" }[r] || "—");
+
+  /* ───────────────────────── Firebase ───────────────────────── */
+  A.initFirebase = () => {
+    if (!firebase.apps.length) firebase.initializeApp(window.FIREBASE_CONFIG);
+    A.auth = firebase.auth();
+    A.db = firebase.firestore();
+    try { A.db.enablePersistence({ synchronizeTabs: true }).catch(() => { }); } catch (e) { }
+  };
+  A.FV = () => firebase.firestore.FieldValue;
+  A.TS = () => firebase.firestore.Timestamp;
+  const col = n => A.db.collection(COLS[n]);
+  A.col = col;
+
+  A.createAuthUser = async (email, pass) => {
+    const app = firebase.initializeApp(window.FIREBASE_CONFIG, "sec" + Date.now());
+    try { const cred = await app.auth().createUserWithEmailAndPassword(email, pass); await app.auth().signOut(); return cred.user.uid; }
+    finally { try { app.delete(); } catch (e) { } }
+  };
+
+  /** تحميل ملف المستخدم الحالي. يرجع: ok | pending | inactive */
+  A.loadProfile = async user => {
+    const ref = col("profiles").doc(user.uid);
+    let snap = await ref.get();
+    if (!snap.exists) {
+      // هل النظام جديد؟ أول مستخدم يصبح مديراً
+      const boot = await col("meta").doc("bootstrap").get();
+      if (!boot.exists) {
+        const b = A.db.batch();
+        const prof = { name: user.displayName || (user.email || "").split("@")[0], email: user.email, role: "admin", active: true, createdAt: A.FV().serverTimestamp() };
+        b.set(ref, prof); b.set(col("meta").doc("bootstrap"), { by: user.uid, at: A.FV().serverTimestamp() });
+        await b.commit();
+        // الإعدادات تُكتب بعد إنشاء الملف الشخصي (القواعد تقرأ الحالة السابقة للدفعة)
+        await col("meta").doc("settings").set({ ...DEFAULT_SETTINGS, createdAt: A.FV().serverTimestamp() }, { merge: true });
+        snap = await ref.get();
+      } else return "pending";
+    }
+    S.me = { id: user.uid, ...snap.data() };
+    return S.me.active === false ? "inactive" : "ok";
+  };
+
+  /* ───────────────────────── الاشتراكات اللحظية ───────────────────────── */
+  const unsubs = [];
+  A.activeYear = () => String(S.settings.activeYear || "2027");
+  const compute = () => {
+    const today = A.today(), cur = A.monthKey(), dueDay = Number(S.settings.dueDay) || 10, dom = new Date().getDate();
+    S.year = A.activeYear(); S.cMap = {}; S.pMap = {}; S.agg = {};
+    { const sp = new Set(S._pay.map(p => p.id)), sd = new Set(S._debt.map(d => d.id)); S.allPayments = S._pay.concat(Object.values(S._xPay).filter(p => !sp.has(p.id))); S.allDebts = S._debt.concat(Object.values(S._xDebt).filter(d => !sd.has(d.id))); }
+    // كل سنة لها زبائنها ودفعاتها وديونها: القوائم الرئيسية تعرض «سنة العمل» فقط، والسنوات الأخرى في قسم الجرد
+    S.allCustomers.forEach(c => { c._y = String(c.year || (c.legacy ? "2026" : S.year)); S.cMap[c.id] = c; S.agg[c.id] = { paid: {}, count: 0, last: "", lastCreated: 0, paidUntil: "", openDebt: {}, hasDebt: false, debtCount: 0, overdueDebt: 0, pay: "na", late: 0, speed: "", lastAmt: 0, lastCur: A.defCur(), monthly: {} }; });
+    S.allPayments.forEach(p => { const c = S.cMap[p.customerId]; p._y = String(p.year || (c ? c._y : String(p.date).slice(0, 4))); });
+    S.allDebts.forEach(d => { const c = S.cMap[d.customerId]; d._y = String(d.year || (c ? c._y : String(d.date).slice(0, 4))); });
+    S.customers = S.allCustomers.filter(c => c._y === S.year); S.payments = S.allPayments.filter(p => p._y === S.year); S.debts = S.allDebts.filter(d => d._y === S.year);
+    S.allPayments.forEach(p => {
+      const a = S.agg[p.customerId]; if (!a) return; const pc = A.curOf(p), n = Math.max(1, Number(p.months) || 1);
+      a.paid[pc] = (a.paid[pc] || 0) + (Number(p.amount) || 0); a.count++;
+      const cr = (A.toDate(p.createdAt) || 0) * 1;
+      if (!a.last || p.date > a.last || (p.date === a.last && cr >= a.lastCreated)) { a.last = p.date; a.lastCreated = cr; a.speed = p.speed || a.speed; a.lastAmt = (Number(p.amount) || 0) / n; a.lastCur = pc; }
+      const end = A.addMonths(p.period || String(p.date).slice(0, 7), n - 1);
+      if (!a.paidUntil || end > a.paidUntil) a.paidUntil = end;
+    });
+    S.allCustomers.forEach(c => { const a = S.agg[c.id]; if (a.count) a.monthly = { [a.lastCur]: a.lastAmt }; });
+    S.allDebts.forEach(d => {
+      const a = S.agg[d.customerId]; if (!a) return; const dc = A.curOf(d);
+      const rem = (Number(d.amount) || 0) - (Number(d.paid) || 0);
+      if (rem > 0.0001) { a.openDebt[dc] = (a.openDebt[dc] || 0) + rem; a.hasDebt = true; a.debtCount++; if (d.dueDate && d.dueDate < today) a.overdueDebt++; }
+    });
+    S.allCustomers.forEach(c => {
+      const a = S.agg[c.id];
+      if (c._y !== S.year) a.pay = "archived";
+      else if (c.status !== "active") a.pay = "inactive";
+      else if (a.paidUntil && a.paidUntil >= cur) a.pay = "paid";
+      else {
+        a.late = a.paidUntil ? A.diffMonths(cur, a.paidUntil) : 0;
+        a.pay = (a.late <= 1 && dom < dueDay && a.paidUntil) ? "due" : "late";
+      }
+    });
+    const od = {}; S.debts.forEach(d => { const r = (Number(d.amount) || 0) - (Number(d.paid) || 0); if (r > 0.0001) { const k = A.curOf(d); od[k] = (od[k] || 0) + r; } });
+    S.totals = {
+      customers: S.customers.length, active: S.customers.filter(c => c.status === "active").length,
+      late: S.customers.filter(c => S.agg[c.id].pay === "late").length, due: S.customers.filter(c => S.agg[c.id].pay === "due").length,
+      openDebt: od, debtors: S.customers.filter(c => S.agg[c.id].hasDebt).length,
+      overdueDebts: S.debts.filter(d => d.dueDate && d.dueDate < today && (Number(d.amount) - Number(d.paid || 0)) > 0.0001).length
+    };
+  };
+  A.recompute = compute;
+  const flush = A.raf(() => { compute(); A.emit("data"); if (S.ready.customers && S.allCustomers.some(c => !c.year) && A.can("admin")) setTimeout(A.fixYears, 800); });
+  const sub = (name, q, apply, opts) => {
+    let first = true;
+    const u = q.onSnapshot(snap => {
+      apply(snap, first); first = false; S.ready[name] = true;
+      S.pending = !!(snap.metadata && snap.metadata.hasPendingWrites); S.fromCache = !!(snap.metadata && snap.metadata.fromCache);
+      A.emit("sync"); flush();
+    }, err => { console.error("snapshot error", name, err); S.ready[name] = true; if (err && err.code === "permission-denied") A.toast("لا تملك صلاحية قراءة «" + name + "» — راجع قواعد Firestore", { type: "bad" }); flush(); });
+    unsubs.push(u); return u;
+  };
+  const docsOf = snap => snap.docs.map(d => ({ id: d.id, ...d.data() }));
+
+  A.start = () => {
+    S.sessionStart = Date.now(); S.ready = {};
+    try { S.notifs = JSON.parse(localStorage.getItem("hn_notifs_" + S.user.uid) || "[]"); } catch (e) { S.notifs = []; }
+    sub("customers", col("customers"), s => { S.allCustomers = docsOf(s); });
+    sub("profiles", col("profiles"), s => { S.profiles = docsOf(s); const me = S.profiles.find(p => p.id === S.user.uid); if (me) { const was = S.me && S.me.role; S.me = me; if (was && was !== me.role) A.emit("role"); if (me.active === false) A.emit("deactivated"); } });
+    sub("presence", col("presence"), s => { S.presence = {}; s.docs.forEach(d => (S.presence[d.id] = d.data())); });
+    sub("settings", col("meta").doc("settings"), d => { S.settings = { ...DEFAULT_SETTINGS, ...(d.exists ? d.data() : {}) }; A.subYear(); });
+    A.subLogs();
+    A.startPresence();
+  };
+  /** الدفعات والديون تُحمَّل لسنة العمل فقط (سرعة وتوفير قراءات). باقي السنوات عند الطلب من ملف الزبون */
+  A.subYear = () => {
+    const y = A.activeYear(); if (S._subYear === y) return; S._subYear = y;
+    if (A._unPay) A._unPay(); if (A._unDebt) A._unDebt();
+    S.ready.payments = false; S.ready.debts = false; S._xPay = {}; S._xDebt = {}; S._hist = {};
+    A._unPay = sub("payments", col("payments").where("year", "==", y), s => { S._pay = docsOf(s); });
+    A._unDebt = sub("debts", col("debts").where("year", "==", y), s => { S._debt = docsOf(s); });
+  };
+  /** يجلب دفعات وديون زبون من سنة غير سنة العمل (مرة واحدة) */
+  A.loadHistory = async id => {
+    S._hist = S._hist || {}; if (S._hist[id]) return; S._hist[id] = true;
+    try {
+      const [ps, ds] = await Promise.all([col("payments").where("customerId", "==", id).get(), col("debts").where("customerId", "==", id).get()]);
+      ps.docs.forEach(d => { S._xPay[d.id] = { id: d.id, ...d.data() }; }); ds.docs.forEach(d => { S._xDebt[d.id] = { id: d.id, ...d.data() }; }); flush();
+    } catch (e) { console.error(e); S._hist[id] = false; }
+  };
+  /** ترقية البيانات القديمة (بلا حقل سنة): يُثبَّت للزبون ولدفعاته وديونه مرة واحدة. للمدير فقط */
+  A.fixYears = async () => {
+    if (S._fixing || !A.can("admin")) return; const todo = S.allCustomers.filter(c => !c.year); if (!todo.length) return; S._fixing = true;
+    try {
+      for (let i = 0; i < todo.length; i += 20) {
+        await Promise.all(todo.slice(i, i + 20).map(async c => {
+          const y = c._y, [ps, ds] = await Promise.all([col("payments").where("customerId", "==", c.id).get(), col("debts").where("customerId", "==", c.id).get()]);
+          const b = A.db.batch(); b.update(col("customers").doc(c.id), { year: y });
+          ps.docs.forEach(d => { if (!d.data().year) b.update(d.ref, { year: y }); }); ds.docs.forEach(d => { if (!d.data().year) b.update(d.ref, { year: y }); });
+          await b.commit();
+        }));
+      }
+    } catch (e) { console.error("fixYears", e); } finally { S._fixing = false; }
+  };
+  A.subLogs = () => {
+    unsubLogs();
+    A._unLogs = col("logs").orderBy("ts", "desc").limit(S.logLimit).onSnapshot(snap => {
+      const initial = !S.ready.logs;
+      S.logs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      if (!initial) snap.docChanges().forEach(ch => { if (ch.type === "added" && !ch.doc.metadata.hasPendingWrites) { const l = { id: ch.doc.id, ...ch.doc.data() }; if (l.uid !== S.user.uid) A.notifyFromLog(l); } });
+      S.ready.logs = true; A.emit("sync"); flush();
+    }, err => { console.error(err); S.ready.logs = true; flush(); });
+  };
+  const unsubLogs = () => { if (A._unLogs) { A._unLogs(); A._unLogs = null; } };
+  A.stop = () => { unsubs.splice(0).forEach(u => { try { u(); } catch (e) { } }); unsubLogs(); clearInterval(A._pres); S.customers = []; S.payments = []; S.debts = []; S.allCustomers = []; S.allPayments = []; S.allDebts = []; S._pay = []; S._debt = []; S._xPay = {}; S._xDebt = {}; S._subYear = ""; S.logs = []; S.profiles = []; S.ready = {}; S.me = null; };
+
+  /* ───────────────────────── الحضور (من متصل الآن) ───────────────────────── */
+  A.startPresence = () => {
+    const beat = () => { if (!S.user) return; col("presence").doc(S.user.uid).set({ name: (S.me && S.me.name) || S.user.email, lastSeen: A.FV().serverTimestamp(), online: !document.hidden }, { merge: true }).catch(() => { }); };
+    beat(); clearInterval(A._pres); A._pres = setInterval(beat, 60000);
+    document.addEventListener("visibilitychange", beat);
+    window.addEventListener("pagehide", () => { try { col("presence").doc(S.user.uid).set({ online: false, lastSeen: A.FV().serverTimestamp() }, { merge: true }); } catch (e) { } });
+  };
+  A.isOnline = uid => { const p = S.presence[uid]; if (!p || !p.online) return false; const d = A.toDate(p.lastSeen); return !!d && Date.now() - d.getTime() < 150000; };
+
+  /* ───────────────────────── الكتابة + السجل ───────────────────────── */
+  const logBase = (action, entity, entityId, summary, extra) => ({
+    action, entity, entityId: entityId || "", summary, customerId: "", customerName: "", uid: S.user.uid, userName: (S.me && S.me.name) || S.user.email,
+    userEmail: S.user.email, ts: A.FV().serverTimestamp(), tsClient: Date.now(), ...(extra || {})
+  });
+  /** ينفّذ مجموعة عمليات + سجل بشكل ذري. لا ننتظر الخادم (سرعة) — نعالج الخطأ فقط */
+  A.write = (build, log) => {
+    const b = A.db.batch(); build(b); if (log) b.set(col("logs").doc(), log);
+    const p = b.commit(); p.catch(e => A.writeError(e)); return p;
+  };
+  A.writeError = e => {
+    console.error(e);
+    const m = e && e.code === "permission-denied" ? "ليس لديك صلاحية لهذه العملية" : "تعذّر الحفظ: " + ((e && e.message) || "خطأ غير معروف");
+    A.toast(m, { type: "bad", title: "فشلت العملية" });
+  };
+  const byMe = () => ({ by: S.user.uid, byName: (S.me && S.me.name) || S.user.email });
+  const stamp = () => ({ ...byMe(), createdAt: A.FV().serverTimestamp() });
+  const upd = () => ({ updatedBy: S.user.uid, updatedByName: (S.me && S.me.name) || S.user.email, updatedAt: A.FV().serverTimestamp() });
+
+  // ----- الزبائن -----
+  const nnCache = new Map();
+  A.normName = n => { n = String(n == null ? "" : n); let v = nnCache.get(n); if (v === undefined) { v = n.replace(/[\u064B-\u065F\u0670\u0640]/g, "").replace(/[أإآٱ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه").replace(/\s+/g, " ").trim().toLowerCase(); if (nnCache.size > 30000) nnCache.clear(); nnCache.set(n, v); } return v; };
+  /** يرجع الزبون المكرَّر داخل نفس السنة (بالاسم العربي أو الإنكليزي) أو null */
+  A.dupCustomer = (id, name, nameEn) => {
+    const y = id && S.cMap[id] ? S.cMap[id]._y : S.year, a = A.normName(name), e = A.normName(nameEn);
+    for (const c of S.allCustomers) { if (c.id === id || c._y !== y) continue; if (a && A.normName(c.name) === a) return { ...c, _by: "ar" }; if (e && c.nameEn && A.normName(c.nameEn) === e) return { ...c, _by: "en" }; }
+    return null;
+  };
+  /** زبائن سنوات أخرى لم تُنسخ بعد إلى سنة العمل */
+  A.copyCandidates = () => {
+    const have = new Set(S.customers.map(c => c.copiedFrom).filter(Boolean)), names = new Set(S.customers.map(c => A.normName(c.name)));
+    return S.allCustomers.filter(c => c._y !== S.year && !have.has(c.id) && !names.has(A.normName(c.name)));
+  };
+  A.copyCustomersToActive = async ids => {
+    const target = S.year, ok = new Set(A.copyCandidates().map(c => c.id)), list = ids.map(id => S.cMap[id]).filter(c => c && ok.has(c.id));
+    if (!list.length) return 0;
+    const ops = list.map(c => [col("customers").doc("y" + target + "_" + c.id), { name: c.name, nameEn: c.nameEn || "", phone: c.phone || "", address: c.address || "", status: "active", startDate: c.startDate || A.today(), notes: c.notes || "", year: target, copiedFrom: c.id, copiedFromYear: c._y, ...stamp() }]);
+    for (let i = 0; i < ops.length; i += 400) {
+      const part = ops.slice(i, i + 400);
+      await A.write(b => part.forEach(([r, d]) => b.set(r, d)), i === 0 ? logBase("customer.add", "customer", "", `نسخ ${list.length} زبون من جرد ${[...new Set(list.map(c => c._y))].join("، ")} إلى سنة ${target}`, {}) : null);
+    }
+    return list.length;
+  };
+  A.yearOfCustomer = id => (S.cMap[id] && S.cMap[id]._y) || S.year;
+  A.saveCustomer = (id, d) => {
+    const clean = { name: d.name.trim().replace(/\s+/g, " "), nameEn: (d.nameEn || "").trim().replace(/\s+/g, " "), phone: (d.phone || "").trim(), address: (d.address || "").trim(), status: d.status || "active", startDate: d.startDate || A.today(), notes: (d.notes || "").trim() };
+    const dup = A.dupCustomer(id, clean.name, clean.nameEn); if (dup) throw new Error(dup._by === "en" ? "يوجد زبون بنفس هذا الاسم الإنكليزي مسبقاً" : "يوجد زبون بنفس هذا الاسم مسبقاً");
+    if (id) {
+      const ref = col("customers").doc(id), old = S.cMap[id] || {};
+      const changes = Object.keys(clean).filter(k => String(old[k] ?? "") !== String(clean[k])).map(k => k);
+      A.write(b => { b.update(ref, { ...clean, ...upd() }); if (old.name !== clean.name) S.allPayments.filter(p => p.customerId === id).concat(S.allDebts.filter(x => x.customerId === id)).forEach(x => b.update(A.db.collection(S.allPayments.includes(x) ? COLS.payments : COLS.debts).doc(x.id), { customerName: clean.name })); },
+        logBase("customer.edit", "customer", id, `تعديل بيانات الزبون «${clean.name}»`, { customerId: id, customerName: clean.name, changes: changes.join("، ") }));
+      return id;
+    }
+    const ref = col("customers").doc();
+    A.write(b => b.set(ref, { ...clean, year: S.year, ...stamp() }), logBase("customer.add", "customer", ref.id, `إضافة زبون جديد «${clean.name}»`, { customerId: ref.id, customerName: clean.name }));
+    return ref.id;
+  };
+  A.deleteCustomer = async id => {
+    const c = S.cMap[id]; if (!c) return;
+    const ps = S.allPayments.filter(p => p.customerId === id), ds = S.allDebts.filter(p => p.customerId === id);
+    const refs = [...ps.map(p => col("payments").doc(p.id)), ...ds.map(d => col("debts").doc(d.id)), col("customers").doc(id)];
+    const log = logBase("customer.delete", "customer", id, `حذف الزبون «${c.name}» مع ${ps.length} دفعة و${ds.length} دين`, { customerId: id, customerName: c.name, amount: A.sum(ps, p => p.amount) });
+    for (let i = 0; i < refs.length; i += 400) {
+      const part = refs.slice(i, i + 400);
+      await A.write(b => part.forEach(r => b.delete(r)), i === 0 ? log : null);
+    }
+  };
+
+  // ----- الدفعات -----
+  A.receiptNo = () => { const d = new Date(); return `${S.settings.invoicePrefix || "INV"}-${String(d.getFullYear()).slice(2)}${p2(d.getMonth() + 1)}${p2(d.getDate())}-${Math.floor(1000 + Math.random() * 9000)}`; };
+  A.savePayment = (id, d) => {
+    const c = S.cMap[d.customerId]; if (!c) throw new Error("زبون غير موجود");
+    const data = { customerId: d.customerId, customerName: c.name, amount: Number(d.amount), currency: d.currency || A.defCur(), speed: (d.speed || "").trim(), date: d.date, period: d.period, months: Math.max(1, Math.min(24, Number(d.months) || 1)), method: d.method || "cash", note: (d.note || "").trim() };
+    if (id) {
+      const old = S.allPayments.find(p => p.id === id) || {};
+      A.write(b => b.update(col("payments").doc(id), { ...data, ...upd() }), logBase("payment.edit", "payment", id, `تعديل دفعة «${c.name}» من ${A.moneyT(old.amount, A.curOf(old))} إلى ${A.moneyT(data.amount, data.currency)}`, { customerId: c.id, customerName: c.name, amount: data.amount, currency: data.currency, before: `${A.moneyT(old.amount, A.curOf(old))} / ${old.period}`, after: `${A.moneyT(data.amount, data.currency)} / ${data.period}` }));
+      return id;
+    }
+    const ref = col("payments").doc();
+    A.write(b => b.set(ref, { ...data, year: A.yearOfCustomer(d.customerId), receipt: A.receiptNo(), ...stamp() }), logBase("payment.add", "payment", ref.id, `دفعة ${A.moneyT(data.amount, data.currency)} من «${c.name}» عن ${A.fmtMonth(data.period)}${data.months > 1 ? ` (${data.months} أشهر)` : ""}`, { customerId: c.id, customerName: c.name, amount: data.amount, currency: data.currency }));
+    return ref.id;
+  };
+  /** أعضاء «الدفعة المشتركة» (عدة عملات بإيصال واحد). تشمل الدفعات المستوردة من نوع 100+5$ */
+  A.groupOf = p => p.group || (p.legacy && p.legacyData && /\+/.test(String(p.legacyData.amount || "")) ? `lg|${p.customerId}|${p.date}|${p.legacyData.amount}` : p.id);
+  A.groupMembers = p => { const g = A.groupOf(p); return S.allPayments.filter(x => A.groupOf(x) === g).sort((a, b) => A.CURS.indexOf(A.curOf(a)) - A.CURS.indexOf(A.curOf(b))); };
+  /** دفعة واحدة بعدة عملات: مستند لكل عملة (لتبقى كل المجاميع صحيحة) بإيصال ومجموعة واحدة وسجل واحد */
+  A.savePaymentSplit = (d, lines) => {
+    const c = S.cMap[d.customerId]; if (!c) throw new Error("زبون غير موجود");
+    const seen = new Set(); lines = lines.map(l => ({ amount: Number(l.amount), currency: l.currency })).filter(l => l.amount > 0);
+    if (lines.length < 2) throw new Error("أضف مبلغين بعملتين مختلفتين");
+    lines.forEach(l => { if (seen.has(l.currency)) throw new Error("العملة " + A.CUR[l.currency].name + " مكررة في نفس الدفعة — اجمع المبلغين في سطر واحد"); seen.add(l.currency); });
+    const receipt = A.receiptNo(), group = col("payments").doc().id, year = A.yearOfCustomer(c.id), ids = [];
+    const common = { customerId: c.id, customerName: c.name, speed: (d.speed || "").trim(), date: d.date, period: d.period, months: Math.max(1, Math.min(24, Number(d.months) || 1)), method: d.method || "cash", note: (d.note || "").trim(), receipt, group, year };
+    A.write(b => lines.forEach(l => { const r = col("payments").doc(); ids.push(r.id); b.set(r, { ...common, amount: l.amount, currency: l.currency, ...stamp() }); }),
+      logBase("payment.add", "payment", ids[0] || "", `دفعة مشتركة ${lines.map(l => A.moneyT(l.amount, l.currency)).join(" + ")} من «${c.name}» عن ${A.fmtMonth(d.period)}`, { customerId: c.id, customerName: c.name, amount: lines[0].amount, currency: lines[0].currency }));
+    return ids;
+  };
+  A.deletePayment = id => {
+    const p = S.allPayments.find(x => x.id === id); if (!p) return;
+    const copy = { ...p }; delete copy.id; delete copy._y;
+    A.write(b => b.delete(col("payments").doc(id)), logBase("payment.delete", "payment", id, `حذف دفعة ${A.moneyT(p.amount, A.curOf(p))} للزبون «${p.customerName}» (${A.fmtDate(p.date)})`, { customerId: p.customerId, customerName: p.customerName, amount: p.amount, currency: A.curOf(p) }));
+    A.toast(`تم حذف الدفعة ${A.moneyT(p.amount, A.curOf(p))}`, { type: "warn", action: { label: "تراجع", fn: () => { A.write(b => b.set(col("payments").doc(id), copy), logBase("payment.add", "payment", id, `استرجاع دفعة ${A.moneyT(p.amount, A.curOf(p))} للزبون «${p.customerName}»`, { customerId: p.customerId, customerName: p.customerName, amount: p.amount, currency: A.curOf(p) })); A.toast("تمت استعادة الدفعة", { type: "ok" }); } }, ms: 9000 });
+  };
+
+  // ----- الديون -----
+  A.CATS = { cable: "كبل", equipment: "قطع / معدات", router: "راوتر / جهاز", service: "خدمة / تركيب", cut: "قطع انترنت", other: "أخرى" };
+  A.saveDebt = (id, d) => {
+    const c = S.cMap[d.customerId]; if (!c) throw new Error("زبون غير موجود");
+    const amount = Number(d.amount);
+    if (id) {
+      const old = S.allDebts.find(x => x.id === id) || {};
+      const paid = Number(old.paid) || 0, status = paid >= amount ? "paid" : paid > 0 ? "partial" : "open";
+      A.write(b => b.update(col("debts").doc(id), { category: d.category, title: d.title.trim(), amount, currency: d.currency || A.curOf(old), date: d.date, dueDate: d.dueDate || "", note: (d.note || "").trim(), status, customerName: c.name, ...upd() }),
+        logBase("debt.edit", "debt", id, `تعديل دين «${d.title}» على «${c.name}» (${A.moneyT(amount, d.currency || A.curOf(old))})`, { customerId: c.id, customerName: c.name, amount, currency: d.currency || A.curOf(old) }));
+      return id;
+    }
+    const ref = col("debts").doc();
+    A.write(b => b.set(ref, { customerId: c.id, customerName: c.name, category: d.category, title: d.title.trim(), amount, currency: d.currency || A.defCur(), year: A.yearOfCustomer(c.id), paid: 0, status: "open", date: d.date, dueDate: d.dueDate || "", note: (d.note || "").trim(), settlements: [], ...stamp() }),
+      logBase("debt.add", "debt", ref.id, `تسجيل دين ${A.moneyT(amount, d.currency || A.defCur())} (${d.title.trim()}) على «${c.name}»`, { customerId: c.id, customerName: c.name, amount, currency: d.currency || A.defCur() }));
+    return ref.id;
+  };
+  A.settleDebt = (id, amount, note, date) => {
+    const d = S.allDebts.find(x => x.id === id); if (!d) return;
+    amount = Number(amount); const total = (Number(d.paid) || 0) + amount, status = total >= Number(d.amount) - 0.0001 ? "paid" : "partial";
+    const entry = { amount, date: date || A.today(), by: S.user.uid, byName: (S.me && S.me.name) || S.user.email, note: note || "" };
+    A.write(b => b.update(col("debts").doc(id), { paid: A.FV().increment(amount), status, settlements: A.FV().arrayUnion(entry), ...upd() }),
+      logBase("debt.settle", "debt", id, `تسديد ${A.moneyT(amount, A.curOf(d))} من دين «${d.title}» للزبون «${d.customerName}»${status === "paid" ? " — تم السداد بالكامل" : ""}`, { customerId: d.customerId, customerName: d.customerName, amount, currency: A.curOf(d) }));
+  };
+  A.deleteDebt = id => {
+    const d = S.allDebts.find(x => x.id === id); if (!d) return; const copy = { ...d }; delete copy._y; delete copy.id;
+    A.write(b => b.delete(col("debts").doc(id)), logBase("debt.delete", "debt", id, `حذف دين «${d.title}» (${A.moneyT(d.amount, A.curOf(d))}) للزبون «${d.customerName}»`, { customerId: d.customerId, customerName: d.customerName, amount: d.amount, currency: A.curOf(d) }));
+    A.toast("تم حذف الدين", { type: "warn", action: { label: "تراجع", fn: () => { A.write(b => b.set(col("debts").doc(id), copy), logBase("debt.add", "debt", id, `استرجاع دين «${d.title}» للزبون «${d.customerName}»`, { customerId: d.customerId, customerName: d.customerName, amount: d.amount, currency: A.curOf(d) })); A.toast("تمت استعادة الدين", { type: "ok" }); } }, ms: 9000 });
+  };
+  A.logSimple = (action, entity, summary, extra) => A.write(() => { }, logBase(action, entity, "", summary, extra));
+
+  /* ───────────────────────── Toast ───────────────────────── */
+  const ICO = { ok: "check", bad: "alert", warn: "alert", info: "info" };
+  A.toast = (msg, o) => {
+    o = o || {}; const type = o.type || "info", box = $("#toasts"); if (!box) return;
+    const el = document.createElement("div"); el.className = "toast " + type; const ms = o.ms || 4200;
+    el.innerHTML = `<div class="t-ico">${A.ic(o.icon || ICO[type])}</div><div class="t-body">${o.title ? `<b>${esc(o.title)}</b>` : ""}<span>${esc(msg)}</span></div>${o.action ? `<button class="t-act">${esc(o.action.label)}</button>` : ""}<i class="bar" style="animation-duration:${ms}ms"></i>`;
+    const close = () => { el.classList.add("out"); setTimeout(() => el.remove(), 300); };
+    if (o.action) $(".t-act", el).onclick = () => { o.action.fn(); close(); };
+    el.addEventListener("click", e => { if (!e.target.closest(".t-act")) close(); });
+    box.appendChild(el); while (box.children.length > 4) box.firstChild.remove(); setTimeout(close, ms);
+  };
+
+  /* ───────────────────────── النوافذ المنبثقة ───────────────────────── */
+  const stack = [];
+  A.modal = o => {
+    const root = $("#modalRoot"), ov = document.createElement("div"); ov.className = "overlay";
+    ov.innerHTML = `<div class="modal ${o.size || ""}" role="dialog" aria-modal="true"><div class="modal-h"><h3>${o.title || ""}</h3><button class="icon-btn sm" data-x aria-label="إغلاق">${A.ic("x")}</button></div><div class="modal-b">${o.body || ""}</div>${o.footer ? `<div class="modal-f">${o.footer}</div>` : ""}</div>`;
+    const api = { el: ov, box: $(".modal", ov), close: () => { const i = stack.indexOf(api); if (i > -1) stack.splice(i, 1); ov.remove(); if (o.onClose) o.onClose(); } };
+    $("[data-x]", ov).onclick = api.close;
+    if (!o.sticky) { let down = false; ov.addEventListener("mousedown", e => { down = e.target === ov; }); ov.addEventListener("mouseup", e => { if (down && e.target === ov) api.close(); }); }
+    root.appendChild(ov); stack.push(api);
+    const f = $("input:not([type=hidden]):not([readonly]),select,textarea", ov); if (f && !o.noFocus && window.innerWidth > 920) setTimeout(() => f.focus(), 60);
+    if (o.onMount) o.onMount(api); return api;
+  };
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && stack.length) { stack[stack.length - 1].close(); } });
+  A.closeModals = () => stack.slice().forEach(m => m.close());
+  A.confirm = o => new Promise(res => {
+    let decided = false;
+    const m = A.modal({
+      title: o.title || "تأكيد", body: `<div style="text-align:center"><div class="confirm-ico ${o.danger === false ? "warn" : ""}">${A.ic(o.icon || "trash")}</div><p style="font-size:15px">${o.text || ""}</p></div>`,
+      footer: `<button class="btn btn-soft" data-n>${o.cancel || "إلغاء"}</button><button class="btn ${o.danger === false ? "btn-primary" : "btn-danger"}" data-y>${o.ok || "تأكيد"}</button>`,
+      onClose: () => { if (!decided) { decided = true; res(false); } }, noFocus: true
+    });
+    $("[data-n]", m.el).onclick = () => m.close();
+    $("[data-y]", m.el).onclick = () => { decided = true; res(true); m.close(); };
+  });
+  A.formVals = el => { const o = {}; $$("[name]", el).forEach(i => { o[i.name] = i.type === "checkbox" ? i.checked : i.value; }); return o; };
+  A.go = h => { if (location.hash === h) A.emit("route"); else location.hash = h; };
+
+  /* ───────────────────────── الإشعارات ───────────────────────── */
+  A.beep = () => {
+    if (localStorage.getItem("hn_sound") === "0") return;
+    try {
+      const c = new (window.AudioContext || window.webkitAudioContext)(), t = c.currentTime;
+      [[880, 0], [1320, .12]].forEach(([f, d]) => { const o = c.createOscillator(), g = c.createGain(); o.type = "sine"; o.frequency.value = f; g.gain.setValueAtTime(.0001, t + d); g.gain.exponentialRampToValueAtTime(.12, t + d + .02); g.gain.exponentialRampToValueAtTime(.0001, t + d + .35); o.connect(g); g.connect(c.destination); o.start(t + d); o.stop(t + d + .4); });
+    } catch (e) { }
+  };
+  const saveNotifs = () => { try { localStorage.setItem("hn_notifs_" + S.user.uid, JSON.stringify(S.notifs.slice(0, 60))); } catch (e) { } };
+  A.notifyFromLog = l => {
+    const n = { id: l.id, text: l.summary, by: l.userName, at: l.tsClient || Date.now(), action: l.action, customerId: l.customerId, read: false };
+    S.notifs.unshift(n); saveNotifs(); A.emit("notifs");
+    A.toast(l.summary, { type: l.action.endsWith("delete") ? "warn" : "info", title: l.userName + " • " + (l.action.startsWith("payment") ? "دفعات" : l.action.startsWith("debt") ? "ديون" : "زبائن"), icon: "users" });
+    A.beep();
+    if (document.hidden && "Notification" in window && Notification.permission === "granted" && localStorage.getItem("hn_push") !== "0") {
+      try { const o = { body: l.summary, icon: "./icons/icon-192.png", tag: l.id, dir: "rtl", lang: "ar" }; navigator.serviceWorker && navigator.serviceWorker.ready ? navigator.serviceWorker.ready.then(r => r.showNotification(l.userName + " — Harbnoush Network", o)) : new Notification(l.userName, o); } catch (e) { }
+    }
+  };
+  A.markNotifsRead = () => { S.notifs.forEach(n => (n.read = true)); saveNotifs(); A.emit("notifs"); };
+  A.unreadCount = () => S.notifs.filter(n => !n.read).length;
+  A.alerts = () => {
+    const t = S.totals || {}, out = [];
+    if (t.late) out.push({ icon: "clock", cls: "bad", text: `${t.late} زبون متأخر عن الدفع`, href: "#/customers?f=late" });
+    if (t.overdueDebts) out.push({ icon: "alert", cls: "warn", text: `${t.overdueDebts} دين تجاوز موعد استحقاقه`, href: "#/debts?f=overdue" });
+    if (A.hasAmt(t.openDebt)) out.push({ icon: "dollar", cls: "info", text: `إجمالي الديون المفتوحة ${A.mmT(t.openDebt)} على ${t.debtors} زبون`, href: "#/debts" });
+    return out;
+  };
+  A.askPush = async () => {
+    if (!("Notification" in window)) return "unsupported";
+    const r = await Notification.requestPermission(); localStorage.setItem("hn_push", r === "granted" ? "1" : "0"); return r;
+  };
+
+  /* ───────────────────────── مزامنة الحالة ───────────────────────── */
+  window.addEventListener("online", () => { S.online = true; A.emit("sync"); });
+  window.addEventListener("offline", () => { S.online = false; A.emit("sync"); });
+})();
