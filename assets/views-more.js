@@ -4,7 +4,7 @@
 (function () {
   "use strict";
   const A = window.App, S = A.S, $ = A.$, $$ = A.$$, esc = A.esc, ic = A.ic, V = A.views, H = A.V;
-  const wr = () => { if (!A.can("write")) { A.toast("حسابك للقراءة فقط", { type: "warn" }); return false; } return true; };
+  const wr = () => A.need("debt");
   const METHOD = { cash: "نقداً", shamcash: "شام كاش", transfer: "حوالة", other: "أخرى" };
 
   /* ═════════════════ الديون ═════════════════ */
@@ -12,7 +12,7 @@
     title: "الديون", f: "open", q: "",
     mount(el, params) {
       this.el = el; this.f = params.f || "open";
-      el.innerHTML = `<div class="page"><div class="page-head"><div><h1>الديون</h1><p>كبل، قطع، أجهزة أو أي شيء أخذه الزبون دون دفع</p></div><div class="row wrap"><button class="btn btn-soft" data-a="csv">${ic("download")} تصدير</button><button class="btn btn-primary" data-a="add">${ic("plus")} دين جديد</button></div></div>
+      el.innerHTML = `<div class="page"><div class="page-head"><div><h1>الديون</h1><p>كبل، قطع، أجهزة أو أي شيء أخذه الزبون دون دفع</p></div><div class="row wrap">${A.can("export") ? `<button class="btn btn-soft" data-a="csv">${ic("download")} تصدير</button>` : ""}${A.can("debt") ? `<button class="btn btn-primary" data-a="add">${ic("plus")} دين جديد</button>` : ""}</div></div>
         <div id="dKpi" class="kpis"></div><div class="toolbar"><div class="input-wrap">${ic("search")}<input class="input" id="dQ" placeholder="ابحث باسم الزبون أو وصف الدين..." value="${esc(this.q)}"></div></div><div class="chips" id="dChips" style="margin-bottom:16px"></div><div class="card flush" id="dList">${H.skeleton(4)}</div></div>`;
       const q = $("#dQ", el); q.oninput = A.debounce(() => { this.q = q.value; this.update(); }, 120);
       el.onclick = e => {
@@ -21,7 +21,7 @@
         const a = b.dataset.a, id = b.dataset.id;
         if (a === "add") return wr() && H.debtForm(); if (a === "csv") return this.csv();
         if (a === "settle") return wr() && H.settleForm(id); if (a === "edit") return wr() && H.debtForm({ id });
-        if (a === "del") return A.can("delete") ? A.confirm({ title: "حذف الدين", text: "هل تريد حذف هذا الدين؟" }).then(ok => ok && A.deleteDebt(id)) : A.toast("الحذف متاح للمدير فقط", { type: "warn" });
+        if (a === "del") return A.can("delDebt") ? A.confirm({ title: "حذف الدين", text: "هل تريد حذف هذا الدين؟" }).then(ok => ok && A.deleteDebt(id)) : A.need("delDebt");
       };
     },
     rows() {
@@ -35,7 +35,7 @@
       $("#dKpi", el).innerHTML = [["box", "#fbbf24", A.mm(T.openDebt), "إجمالي المتبقي"], ["users", "#fb7185", `<span class="num">${T.debtors}</span>`, "زبائن مدينون"], ["alert", "#f43f5e", `<span class="num">${T.overdueDebts}</span>`, "ديون متأخرة"], ["check", "#34d399", A.mm(paid), "إجمالي المسدّد"]].map(([i, c, v, l]) => `<div class="kpi" style="--k:${c}"><div class="k-ico">${ic(i)}</div><div class="k-val">${v}</div><div class="k-lbl">${l}</div></div>`).join("");
       const cnt = k => S.debts.filter(d => { const r = d.amount - (d.paid || 0); return k === "all" || (k === "open" && r > 0.0001) || (k === "paid" && r <= 0.0001) || (k === "overdue" && r > 0.0001 && d.dueDate && d.dueDate < today); }).length;
       $("#dChips", el).innerHTML = [["open", "مفتوحة"], ["overdue", "متأخرة"], ["paid", "مسدّدة"], ["all", "الكل"]].map(([k, l]) => `<button class="chip ${this.f === k ? "on" : ""}" data-chip="${k}">${l} <small>${cnt(k)}</small></button>`).join("");
-      const rows = this.rows(), can = A.can("write"), del = A.can("delete");
+      const rows = this.rows(), can = A.can("debt"), del = A.can("delDebt");
       $("#dList", el).innerHTML = !rows.length ? H.empty("box", "لا توجد ديون هنا", this.f === "open" ? "رائع! لا ديون مفتوحة حالياً" : "") : `<div class="table-wrap to-cards"><table class="tbl"><thead><tr><th>الزبون</th><th>الوصف</th><th>التاريخ</th><th>المبلغ</th><th>المسدّد</th><th>المتبقي</th><th>الحالة</th><th></th></tr></thead><tbody>${rows.slice(0, 200).map(d => { const rem = d.amount - (d.paid || 0), od = d.dueDate && d.dueDate < today && rem > 0.0001, dc = A.curOf(d); return `<tr><td class="first"><div class="cell-user">${A.avatar(d.customerName, "sm")}<a class="link" href="#/customer/${d.customerId}">${esc(d.customerName)}</a></div></td><td data-l="الوصف"><b>${esc(d.title)}</b> <small class="faint">${esc(A.CATS[d.category] || "")}</small></td><td data-l="التاريخ"><span class="num">${A.fmtDate(d.date)}</span></td><td data-l="المبلغ">${A.money(d.amount, dc)}</td><td data-l="المسدّد" class="ok">${A.money(d.paid || 0, dc)}</td><td data-l="المتبقي"><b class="${rem > 0.0001 ? "bad" : "ok"}">${A.money(rem, dc)}</b></td><td data-l="الحالة">${rem <= 0.0001 ? '<span class="badge ok">مسدّد</span>' : od ? '<span class="badge bad">متأخر</span>' : d.paid > 0 ? '<span class="badge warn">جزئي</span>' : '<span class="badge info">مفتوح</span>'}</td><td class="act">${can && rem > 0.0001 ? `<button class="btn sm btn-ok" data-a="settle" data-id="${d.id}">تسديد</button>` : ""}${can ? `<button class="icon-btn sm" data-a="edit" data-id="${d.id}">${ic("edit", "sm")}</button>` : ""}${del ? `<button class="icon-btn sm danger" data-a="del" data-id="${d.id}">${ic("trash", "sm")}</button>` : ""}</td></tr>`; }).join("")}</tbody></table></div>`;
     }
   };
@@ -45,7 +45,7 @@
     title: "التقارير", tab: "overview", preset: "year", from: "", to: "", staff: "", method: "", cur: "",
     mount(el, params) {
       this.el = el; this.tab = params.tab || this.tab;
-      el.innerHTML = `<div class="page"><div class="page-head"><div><h1>التقارير</h1><p id="rSub"></p></div><div class="row wrap"><button class="btn btn-soft" data-a="print">${ic("printer")} طباعة التقرير</button><button class="btn btn-primary" data-a="csv">${ic("download")} تصدير Excel</button></div></div>
+      el.innerHTML = `<div class="page"><div class="page-head"><div><h1>التقارير</h1><p id="rSub"></p></div><div class="row wrap">${A.can("export") ? `<button class="btn btn-soft" data-a="print">${ic("printer")} طباعة التقرير</button><button class="btn btn-primary" data-a="csv">${ic("download")} تصدير Excel</button>` : ""}</div></div>
         <div class="toolbar"><select class="select fit" id="rPre"><option value="month">هذا الشهر</option><option value="last">الشهر الماضي</option><option value="year">هذه السنة</option><option value="lastyear">السنة الماضية</option><option value="all">كل الفترات</option><option value="custom">فترة مخصّصة</option></select><input class="input fit hide" type="date" id="rFrom"><input class="input fit hide" type="date" id="rTo"></div>
         <div class="tabs" id="rTabs"></div><div id="rBody">${H.skeleton(3)}</div></div>`;
       const pre = $("#rPre", el), fr = $("#rFrom", el), to = $("#rTo", el); pre.value = this.preset;
@@ -122,12 +122,12 @@
   /* ═════════════════ السجلات ═════════════════ */
   V.logs = {
     title: "السجلات", user: "", ent: "", q: "", from: "", to: "", limit: 80,
-    mount(el) {
-      this.el = el; this.limit = 80;
-      el.innerHTML = `<div class="page"><div class="page-head"><div><h1>سجل النشاط</h1><p>كل عملية يقوم بها أي حساب — لا يمكن تعديله أو حذفه</p></div><button class="btn btn-soft" data-a="csv">${ic("download")} تصدير</button></div>
+    mount(el, params) {
+      this.el = el; this.limit = 80; if (params && params.u !== undefined) this.user = params.u;
+      el.innerHTML = `<div class="page"><div class="page-head"><div><h1>سجل النشاط</h1><p>كل عملية يقوم بها أي حساب — لا يمكن تعديله أو حذفه</p></div>${A.can("export") ? `<button class="btn btn-soft" data-a="csv">${ic("download")} تصدير</button>` : ""}</div>
         <div id="lUsers" class="kpis" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr))"></div>
         <div class="toolbar"><div class="input-wrap">${ic("search")}<input class="input" id="lQ" placeholder="ابحث في السجل..." value="${esc(this.q)}"></div>
-        <select class="select fit" id="lUser"></select><select class="select fit" id="lEnt"><option value="">كل الأنواع</option><option value="payment">الدفعات</option><option value="debt">الديون</option><option value="customer">الزبائن</option><option value="user">المستخدمون</option><option value="system">النظام</option></select>
+        <select class="select fit" id="lUser"></select><select class="select fit" id="lEnt"><option value="">كل الأنواع</option><option value="payment">الدفعات</option><option value="debt">الديون</option><option value="customer">الزبائن</option><option value="user">المستخدمون</option><option value="auth">الدخول والخروج</option><option value="system">النظام</option></select>
         <input class="input fit" type="date" id="lFrom" title="من"><input class="input fit" type="date" id="lTo" title="إلى"></div><div class="card" id="lList">${H.skeleton(5)}</div></div>`;
       const q = $("#lQ", el), us = $("#lUser", el), en = $("#lEnt", el), fr = $("#lFrom", el), to = $("#lTo", el);
       en.value = this.ent; fr.value = this.from; to.value = this.to;
@@ -161,26 +161,27 @@
         <div class="card" style="margin-top:16px"><div class="card-head"><h3>الأدوار</h3></div><div class="stack muted" style="font-size:14px"><div><span class="badge brand">مدير</span> كل شيء: إدارة المستخدمين والإعدادات والحذف.</div><div><span class="badge info">موظف</span> إضافة وتعديل الزبائن والدفعات والديون (الحذف حسب إعدادات المدير).</div><div><span class="badge">مراقب</span> عرض التقارير والبيانات فقط دون أي تعديل.</div></div></div></div>`;
       el.onclick = async e => {
         const b = e.target.closest("[data-a]"); if (!b) return; const a = b.dataset.a, id = b.dataset.id, p = S.profiles.find(x => x.id === id);
-        if (a === "add") return this.addForm();
+        if (a === "add") return this.addForm(); if (a === "perms") return H.permsDialog(id);
         if (a === "toggle") { if (id === S.user.uid) return A.toast("لا يمكنك تعطيل حسابك", { type: "warn" }); const on = p.active === false; A.write(w => w.update(A.col("profiles").doc(id), { active: on }), { action: "user.edit", entity: "user", entityId: id, summary: `${on ? "تفعيل" : "تعطيل"} حساب «${p.name}»`, customerId: "", customerName: "", uid: S.user.uid, userName: S.me.name, userEmail: S.user.email, ts: A.FV().serverTimestamp(), tsClient: Date.now() }); A.toast(on ? "تم تفعيل الحساب" : "تم تعطيل الحساب", { type: "ok" }); }
       };
       el.onchange = e => { const s = e.target.closest("[data-role]"); if (!s) return; const id = s.dataset.role, p = S.profiles.find(x => x.id === id); if (id === S.user.uid) { s.value = p.role; return A.toast("لا يمكنك تغيير دور حسابك", { type: "warn" }); } A.write(w => w.update(A.col("profiles").doc(id), { role: s.value }), { action: "user.edit", entity: "user", entityId: id, summary: `تغيير دور «${p.name}» إلى ${A.roleLabel(s.value)}`, customerId: "", customerName: "", uid: S.user.uid, userName: S.me.name, userEmail: S.user.email, ts: A.FV().serverTimestamp(), tsClient: Date.now() }); A.toast("تم تغيير الدور", { type: "ok" }); };
     },
     addForm() {
-      const m = A.modal({ title: "إضافة مستخدم", body: `<form id="uF" autocomplete="off"><div class="field"><label>الاسم *</label><input class="input" name="name" required></div><div class="field"><label>البريد الإلكتروني *</label><input class="input" name="email" type="email" dir="ltr" required></div><div class="grid2"><div class="field"><label>كلمة المرور * (6 أحرف فأكثر)</label><input class="input" name="pass" type="text" dir="ltr" minlength="6" required value="${Math.random().toString(36).slice(2, 10)}"></div><div class="field"><label>الدور</label><select class="select" name="role"><option value="staff">موظف</option><option value="viewer">مراقب</option><option value="admin">مدير</option></select></div></div><p class="muted" style="font-size:13px">سيتمكن المستخدم من تسجيل الدخول فوراً. شاركه كلمة المرور بشكل آمن. (لتغيير كلمة مرور أي حساب لاحقاً استخدم Firebase Console ← Authentication.)</p></form>`, footer: `<button class="btn btn-soft" data-x2>إلغاء</button><button class="btn btn-primary" data-save>${ic("check")} إنشاء الحساب</button>` });
+      const m = A.modal({ title: "إضافة مستخدم", body: `<form id="uF" autocomplete="off"><div class="field"><label>الاسم *</label><input class="input" name="name" required></div><div class="field"><label>البريد الإلكتروني *</label><input class="input" name="email" type="email" dir="ltr" required></div><div class="grid2"><div class="field"><label>كلمة المرور * (6 أحرف فأكثر)</label><input class="input" name="pass" type="text" dir="ltr" minlength="6" required value="${Math.random().toString(36).slice(2, 10)}"></div><div class="field"><label>الدور</label><select class="select" name="role"><option value="staff">موظف</option><option value="viewer">مراقب</option><option value="admin">مدير</option></select></div></div>
+        <div class="field" id="presetBox"><label>قالب صلاحيات الموظف</label><select class="select" name="preset">${Object.entries(A.PRESETS).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join("")}</select><div class="hint">يمكنك تخصيص كل صلاحية لاحقاً من زر «الصلاحيات».</div></div><p class="muted" style="font-size:13px">سيتمكن المستخدم من تسجيل الدخول فوراً. شاركه كلمة المرور بشكل آمن. (لتغيير كلمة مرور أي حساب لاحقاً استخدم Firebase Console ← Authentication.)</p></form>`, footer: `<button class="btn btn-soft" data-x2>إلغاء</button><button class="btn btn-primary" data-save>${ic("check")} إنشاء الحساب</button>` });
       $("[data-x2]", m.el).onclick = m.close;
       $("[data-save]", m.el).onclick = async ev => {
         const f = $("#uF", m.el); if (!f.reportValidity()) return; const d = A.formVals(f), btn = ev.currentTarget; btn.disabled = true;
         try {
           const uid = await A.createAuthUser(d.email.trim(), d.pass);
-          await A.write(w => w.set(A.col("profiles").doc(uid), { name: d.name.trim(), email: d.email.trim(), role: d.role, active: true, createdAt: A.FV().serverTimestamp(), createdBy: S.user.uid }), { action: "user.add", entity: "user", entityId: uid, summary: `إنشاء حساب جديد «${d.name.trim()}» بدور ${A.roleLabel(d.role)}`, customerId: "", customerName: "", uid: S.user.uid, userName: S.me.name, userEmail: S.user.email, ts: A.FV().serverTimestamp(), tsClient: Date.now() });
+          await A.write(w => w.set(A.col("profiles").doc(uid), { name: d.name.trim(), email: d.email.trim(), role: d.role, active: true, ...(d.role === "staff" ? { perms: { ...(A.PRESETS[d.preset] || A.PRESETS.collector).perms } } : {}), createdAt: A.FV().serverTimestamp(), createdBy: S.user.uid }), { action: "user.add", entity: "user", entityId: uid, summary: `إنشاء حساب جديد «${d.name.trim()}» بدور ${A.roleLabel(d.role)}`, customerId: "", customerName: "", uid: S.user.uid, userName: S.me.name, userEmail: S.user.email, ts: A.FV().serverTimestamp(), tsClient: Date.now() });
           m.close(); A.toast("تم إنشاء الحساب. كلمة المرور: " + d.pass, { type: "ok", title: "✔ " + d.name, ms: 12000 });
         } catch (err) { btn.disabled = false; A.toast(err.code === "auth/email-already-in-use" ? "هذا البريد مستخدم مسبقاً" : err.code === "auth/weak-password" ? "كلمة المرور ضعيفة" : "تعذّر إنشاء الحساب: " + (err.message || err.code), { type: "bad" }); }
       };
     },
     update() {
       const el = this.el; if (!el || !A.can("admin") || !S.ready.profiles) return; const box = $("#uList", el); if (!box) return;
-      box.innerHTML = `<div class="table-wrap to-cards"><table class="tbl"><thead><tr><th>المستخدم</th><th>الدور</th><th>الحالة</th><th>آخر ظهور</th><th>دفعاته</th><th></th></tr></thead><tbody>${S.profiles.map(p => { const pr = S.presence[p.id], on = A.isOnline(p.id), me = p.id === S.user.uid, n = S.payments.filter(x => x.by === p.id).length; return `<tr><td class="first"><div class="cell-user">${A.avatar(p.name, "", on)}<div><b>${esc(p.name)} ${me ? '<span class="badge brand">أنت</span>' : ""}</b><small dir="ltr" style="text-align:start;display:block">${esc(p.email)}</small></div></div></td><td data-l="الدور"><select class="select" data-role="${p.id}" style="min-height:38px;padding:6px 12px;width:auto" ${me ? "disabled" : ""}><option value="admin" ${p.role === "admin" ? "selected" : ""}>مدير</option><option value="staff" ${p.role === "staff" ? "selected" : ""}>موظف</option><option value="viewer" ${p.role === "viewer" ? "selected" : ""}>مراقب</option></select></td><td data-l="الحالة">${p.active === false ? '<span class="badge bad">معطّل</span>' : on ? '<span class="badge ok">متصل الآن</span>' : '<span class="badge">غير متصل</span>'}</td><td data-l="آخر ظهور">${pr ? A.ago(pr.lastSeen) : "—"}</td><td data-l="الدفعات">${n}</td><td class="act">${me ? "" : `<button class="btn sm ${p.active === false ? "btn-ok" : "btn-danger"}" data-a="toggle" data-id="${p.id}">${p.active === false ? "تفعيل" : "تعطيل"}</button>`}</td></tr>`; }).join("")}</tbody></table></div>`;
+      box.innerHTML = `<div class="table-wrap to-cards"><table class="tbl"><thead><tr><th>المستخدم</th><th>الدور</th><th>الصلاحيات</th><th>الحالة</th><th>آخر ظهور</th><th>دفعاته</th><th></th></tr></thead><tbody>${S.profiles.map(p => { const pr = S.presence[p.id], on = A.isOnline(p.id), me = p.id === S.user.uid, n = S.payments.filter(x => x.by === p.id).length; return `<tr><td class="first"><div class="cell-user">${A.avatar(p.name, "", on)}<div><b>${esc(p.name)} ${me ? '<span class="badge brand">أنت</span>' : ""}</b><small dir="ltr" style="text-align:start;display:block">${esc(p.email)}</small></div></div></td><td data-l="الدور"><select class="select" data-role="${p.id}" style="min-height:38px;padding:6px 12px;width:auto" ${me ? "disabled" : ""}><option value="admin" ${p.role === "admin" ? "selected" : ""}>مدير</option><option value="staff" ${p.role === "staff" ? "selected" : ""}>موظف</option><option value="viewer" ${p.role === "viewer" ? "selected" : ""}>مراقب</option></select></td><td data-l="الصلاحيات">${p.role === "staff" ? `<button class="btn sm btn-soft" data-a="perms" data-id="${p.id}">${ic("shield", "sm")} ${Object.values(A.permOf(p)).filter(Boolean).length}/${A.PERMS.length}</button>` : `<span class="faint">${p.role === "admin" ? "كل شيء" : "عرض فقط"}</span>`}</td><td data-l="الحالة">${p.active === false ? '<span class="badge bad">معطّل</span>' : on ? '<span class="badge ok">متصل الآن</span>' : '<span class="badge">غير متصل</span>'}</td><td data-l="آخر ظهور">${pr ? A.ago(pr.lastSeen) : "—"}</td><td data-l="الدفعات">${n}</td><td class="act">${me ? "" : `<button class="btn sm ${p.active === false ? "btn-ok" : "btn-danger"}" data-a="toggle" data-id="${p.id}">${p.active === false ? "تفعيل" : "تعطيل"}</button>`}</td></tr>`; }).join("")}</tbody></table></div>`;
     }
   };
 
@@ -209,7 +210,7 @@
     },
     save() {
       if (!A.can("admin")) return; this.readPlans(); const root = $("#sRoot", this.el), g = n => ($(`[name=${n}]`, root) || {}).value;
-      const data = { companyName: g("companyName").trim() || "Harbnoush Network", companyPhone: g("companyPhone").trim(), companyAddress: g("companyAddress").trim(), defaultCurrency: g("defaultCurrency") || "USD", activeYear: g("activeYear") || "2027", invoicePrefix: (g("invoicePrefix").trim() || "INV").toUpperCase(), invoiceFooter: g("invoiceFooter").trim(), dueDay: Math.min(28, Math.max(1, Number(g("dueDay")) || 10)), staffCanDelete: $("[name=staffCanDelete]", root).checked, plans: this.plans.filter(p => p.name) };
+      const data = { companyName: g("companyName").trim() || "Harbnoush Network", companyPhone: g("companyPhone").trim(), companyAddress: g("companyAddress").trim(), defaultCurrency: g("defaultCurrency") || "USD", activeYear: g("activeYear") || "2027", workStart: Math.min(23, Math.max(0, Number(g("workStart")))), workEnd: Math.min(24, Math.max(1, Number(g("workEnd")) || 23)), invoicePrefix: (g("invoicePrefix").trim() || "INV").toUpperCase(), invoiceFooter: g("invoiceFooter").trim(), dueDay: Math.min(28, Math.max(1, Number(g("dueDay")) || 10)), staffCanDelete: $("[name=staffCanDelete]", root).checked, plans: this.plans.filter(p => p.name) };
       A.write(w => w.set(A.col("meta").doc("settings"), data, { merge: true }), { action: "settings.edit", entity: "system", entityId: "settings", summary: "تحديث إعدادات النظام", customerId: "", customerName: "", uid: S.user.uid, userName: S.me.name, userEmail: S.user.email, ts: A.FV().serverTimestamp(), tsClient: Date.now() });
       A.toast("تم حفظ الإعدادات", { type: "ok", title: "✔ تم الحفظ" });
     },
@@ -237,7 +238,7 @@
             <div class="grid2"><div class="field"><label>هاتف الشركة</label><input class="input" name="companyPhone" dir="ltr" value="${esc(s.companyPhone)}" ${dis}></div><div class="field"><label>بادئة رقم الفاتورة</label><input class="input" name="invoicePrefix" dir="ltr" maxlength="6" value="${esc(s.invoicePrefix)}" ${dis}></div></div>
             <div class="field"><label>العنوان</label><input class="input" name="companyAddress" value="${esc(s.companyAddress)}" ${dis}></div>
             <div class="field"><label>ملاحظة أسفل الفاتورة</label><textarea class="textarea" name="invoiceFooter" rows="2" ${dis}>${esc(s.invoiceFooter)}</textarea></div></div>
-          <div class="card"><div class="card-head"><h3>العملات والاستحقاق</h3></div><div class="grid2"><div class="field"><label>العملة الافتراضية</label>${admin ? A.curSelect("defaultCurrency", s.defaultCurrency || "USD") : `<input class="input" disabled value="${esc((A.CUR[s.defaultCurrency] || {}).name || "")}">`}</div><div class="field"><label>سنة العمل الحالية</label>${admin ? `<select class="select" name="activeYear">${[2026, 2027, 2028, 2029].map(y => `<option value="${y}" ${String(s.activeYear || "2027") === String(y) ? "selected" : ""}>${y}</option>`).join("")}</select>` : `<input class="input" disabled value="${esc(s.activeYear || "2027")}">`}<div class="hint">الزبائن والدفعات والديون واللوحة والتقارير تعرض هذه السنة فقط. باقي السنوات في «الجرد».</div></div><div class="field"><label>يوم الاستحقاق من كل شهر</label><input class="input" name="dueDay" type="number" min="1" max="28" dir="ltr" value="${esc(s.dueDay)}" ${dis}></div></div><p class="faint" style="font-size:12.5px">العملات المعتمدة: دولار ($)، ليرة تركية (₺)، ليرة سورية (ل.س). تُسجَّل العملة مع كل دفعة وكل دين، وتُحسب مجاميع كل عملة على حدة دون تحويل.<br>الزبون الذي لم يدفع بعد «يوم الاستحقاق» يُعدّ متأخراً، وقبله «مستحقاً».</p></div>
+          <div class="card"><div class="card-head"><h3>العملات والاستحقاق</h3></div><div class="grid2"><div class="field"><label>العملة الافتراضية</label>${admin ? A.curSelect("defaultCurrency", s.defaultCurrency || "USD") : `<input class="input" disabled value="${esc((A.CUR[s.defaultCurrency] || {}).name || "")}">`}</div><div class="field"><label>سنة العمل الحالية</label>${admin ? `<select class="select" name="activeYear">${[2026, 2027, 2028, 2029].map(y => `<option value="${y}" ${String(s.activeYear || "2027") === String(y) ? "selected" : ""}>${y}</option>`).join("")}</select>` : `<input class="input" disabled value="${esc(s.activeYear || "2027")}">`}<div class="hint">الزبائن والدفعات والديون واللوحة والتقارير تعرض هذه السنة فقط. باقي السنوات في «الجرد».</div></div><div class="field"><label>ساعات العمل (لتنبيه النشاط خارج الدوام)</label><div class="row"><input class="input" name="workStart" type="number" min="0" max="23" dir="ltr" value="${esc(s.workStart ?? 7)}" ${dis} style="max-width:90px"><span class="muted">إلى</span><input class="input" name="workEnd" type="number" min="1" max="24" dir="ltr" value="${esc(s.workEnd ?? 23)}" ${dis} style="max-width:90px"></div></div><div class="field"><label>يوم الاستحقاق من كل شهر</label><input class="input" name="dueDay" type="number" min="1" max="28" dir="ltr" value="${esc(s.dueDay)}" ${dis}></div></div><p class="faint" style="font-size:12.5px">العملات المعتمدة: دولار ($)، ليرة تركية (₺)، ليرة سورية (ل.س). تُسجَّل العملة مع كل دفعة وكل دين، وتُحسب مجاميع كل عملة على حدة دون تحويل.<br>الزبون الذي لم يدفع بعد «يوم الاستحقاق» يُعدّ متأخراً، وقبله «مستحقاً».</p></div>
           <div class="card"><div class="card-head"><h3>الباقات الجاهزة</h3>${admin ? `<div class="row"><button class="btn sm btn-soft" data-a="addplan">${ic("plus", "sm")} باقة</button><button class="btn sm btn-primary" data-a="saveplans">${ic("check", "sm")} حفظ الباقات</button></div>` : ""}</div>${this.plans.length ? this.plans.map((p, i) => `<div class="row" data-plan style="gap:8px;margin-bottom:10px;flex-wrap:wrap"><input class="input" name="pn" placeholder="اسم الباقة" value="${esc(p.name)}" style="flex:1;min-width:110px" ${dis}><input class="input" name="ps" placeholder="السرعة" dir="ltr" value="${esc(p.speed)}" style="max-width:100px" ${dis}><input class="input" name="pp" type="number" step="any" placeholder="السعر" dir="ltr" value="${esc(p.price)}" style="max-width:96px" ${dis}><select class="select" name="pc" style="width:auto;min-width:92px" ${dis}>${A.CURS.map(c => `<option value="${c}" ${(p.currency || s.defaultCurrency || "USD") === c ? "selected" : ""}>${A.CUR[c].sym}</option>`).join("")}</select>${admin ? `<button class="icon-btn danger" data-a="delplan" data-i="${i}">${ic("x")}</button>` : ""}</div>`).join("") : '<p class="muted" style="font-size:14px">أضف باقاتك ليتم تعبئة السرعة والسعر والعملة تلقائياً عند تسجيل الدفعات. بعد التعديل اضغط «حفظ الباقات».</p>'}</div>
           ${admin ? `<div class="card"><div class="card-head"><h3>الصلاحيات</h3></div><label class="row" style="justify-content:space-between;gap:16px"><span><b>السماح للموظفين بالحذف</b><br><small class="faint">الدفعات والديون (الزبائن يحذفهم المدير)</small></span><span class="switch"><input type="checkbox" name="staffCanDelete" ${s.staffCanDelete ? "checked" : ""}><i></i></span></label></div>` : ""}
         </div>
@@ -348,6 +349,118 @@
         m.close(); A.toast("تم حذف جرد 2026 من الموقع الجديد", { type: "ok", title: "✔ تم" });
       } catch (e) { go.disabled = false; $("#pgMsg", m.el).innerHTML = `<span class="bad">فشل الحذف: ${esc(e.message || e.code)}</span>`; }
     };
+  };
+
+
+  /* ═════════════════ نافذة صلاحيات الموظف ═════════════════ */
+  H.permsDialog = uid => {
+    if (!A.can("admin")) return; const p = S.profiles.find(x => x.id === uid); if (!p) return;
+    if (p.role !== "staff") return A.toast(p.role === "admin" ? "المدير يملك كل الصلاحيات" : "المراقب للعرض فقط — غيّر دوره إلى «موظف» لتخصيص صلاحياته", { type: "info" });
+    const cur = A.permOf(p), sel = { ...cur };
+    const m = A.modal({
+      title: `صلاحيات «${esc(p.name)}»`, size: "wide",
+      body: `<p class="muted" style="font-size:13.5px;margin-bottom:12px">حدّد بدقة ما يستطيع هذا الموظف فعله. تُطبَّق الصلاحيات في الواجهة <b>وفي قواعد قاعدة البيانات</b> أيضاً (لا يمكن تجاوزها من المتصفح).</p>
+        <div class="row wrap" style="gap:8px;margin-bottom:14px"><span class="muted" style="font-size:13px">قوالب جاهزة:</span>${Object.entries(A.PRESETS).map(([k, v]) => `<button class="btn sm btn-soft" data-preset="${k}">${v.label}</button>`).join("")}</div>
+        <div class="stack" style="gap:2px" id="permList">${A.PERMS.map(([k, l]) => `<label class="row between" style="padding:12px 4px;border-bottom:1px solid var(--border);gap:14px"><span style="font-size:14.5px">${/^del/.test(k) ? '<span class="badge bad" style="margin-inline-end:8px">حساس</span>' : ""}${l}</span><span class="switch"><input type="checkbox" data-pk="${k}" ${sel[k] ? "checked" : ""}><i></i></span></label>`).join("")}</div>`,
+      footer: `<button class="btn btn-soft" data-x2>إلغاء</button><button class="btn btn-primary" id="pmSave">${ic("check")} حفظ الصلاحيات</button>`
+    });
+    $("[data-x2]", m.el).onclick = m.close;
+    m.el.addEventListener("change", e => { if (e.target.dataset.pk) sel[e.target.dataset.pk] = e.target.checked; });
+    m.el.addEventListener("click", e => { const b = e.target.closest("[data-preset]"); if (!b) return; Object.assign(sel, A.PRESETS[b.dataset.preset].perms); $$("[data-pk]", m.el).forEach(i => (i.checked = !!sel[i.dataset.pk])); });
+    $("#pmSave", m.el).onclick = () => {
+      const perms = Object.fromEntries(A.PERMS.map(([k]) => [k, !!sel[k]])), lab = o => A.PERMS.filter(([k]) => o[k]).map(x => x[1]).join("، ") || "لا شيء";
+      A.write(w => w.update(A.col("profiles").doc(uid), { perms }), { action: "user.edit", entity: "user", entityId: uid, summary: `تعديل صلاحيات «${p.name}»`, before: lab(cur), after: lab(perms), customerId: "", customerName: "", uid: S.user.uid, userName: S.me.name, userEmail: S.user.email, ts: A.FV().serverTimestamp(), tsClient: Date.now() });
+      m.close(); A.toast("تم حفظ صلاحيات " + p.name, { type: "ok", title: "✔ تم الحفظ" });
+    };
+  };
+
+  /* ═════════════════ مراقبة الموظفين (للمدير) ═════════════════ */
+  V.staff = {
+    title: "مراقبة الموظفين", days: 7, logs: [], loaded: false, showReviewed: false,
+    mount(el) {
+      this.el = el; this.loaded = false;
+      if (!A.can("admin")) { el.innerHTML = `<div class="page">${H.empty("lock", "هذه الصفحة للمدير فقط")}</div>`; return; }
+      el.innerHTML = `<div class="page"><div class="page-head"><div><h1>مراقبة الموظفين</h1><p>ماذا يفعل كل حساب، ومتى، وما يحتاج مراجعتك — لحظياً</p></div><div class="row wrap"><button class="btn btn-soft" data-a="refresh">${ic("refresh")} تحديث</button></div></div><div class="chips" id="stChips" style="margin-bottom:16px"></div><div id="stBody">${H.skeleton(4)}</div></div>`;
+      el.onclick = e => {
+        const b = e.target.closest("[data-d],[data-a],[data-rev],[data-perm],[data-logs],[data-showrev]"); if (!b) return;
+        if (b.dataset.d) { this.days = Number(b.dataset.d); return this.load(); } if (b.dataset.a === "refresh") return this.load();
+        if (b.dataset.rev) { A.markReviewed(b.dataset.rev === "*" ? this.openFlags.map(f => f.id) : [b.dataset.rev]).then(() => A.toast("تم تحديد المراجعة", { type: "ok" })).catch(A.writeError); return; }
+        if (b.dataset.perm) return H.permsDialog(b.dataset.perm); if (b.dataset.logs !== undefined) return A.go("#/logs?u=" + b.dataset.logs);
+        if (b.dataset.showrev) { this.showReviewed = !this.showReviewed; this.update(); }
+      };
+      this.load();
+    },
+    since() { if (this.days === 1) { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); } return Date.now() - this.days * 86400000; },
+    async load() {
+      this.loaded = false; this.update();
+      try { this.logs = await A.fetchLogs(this.since(), 3000); this.err = null; } catch (e) { console.error(e); this.logs = []; this.err = e; }
+      this.loaded = true; this.update();
+    },
+    allLogs() { const m = new Map(), since = this.since(); this.logs.forEach(l => m.set(l.id, l)); S.logs.forEach(l => { if ((l.tsClient || 0) >= since) m.set(l.id, l); }); return [...m.values()].sort((a, b) => (b.tsClient || 0) - (a.tsClient || 0)); },
+    analyze(logs) {
+      const since = this.since(), st = {}, flags = [], ws = Number(S.settings.workStart ?? 7), we = Number(S.settings.workEnd ?? 23);
+      S.profiles.filter(p => p.active !== false).forEach(p => (st[p.id] = { p, pay: 0, payEdit: 0, payDel: 0, debt: 0, settle: 0, debtEdit: 0, debtDel: 0, custAdd: 0, custEdit: 0, custDel: 0, login: 0, total: 0, last: null, lastT: 0, days: {}, collected: {}, collectedN: 0 }));
+      const MAP = { "payment.add": "pay", "payment.edit": "payEdit", "payment.delete": "payDel", "debt.add": "debt", "debt.settle": "settle", "debt.edit": "debtEdit", "debt.delete": "debtDel", "customer.add": "custAdd", "customer.edit": "custEdit", "customer.delete": "custDel", "auth.login": "login" };
+      const hours = Array(24).fill(0), delByDay = {}, offBy = {};
+      logs.forEach(l => {
+        const t = l.tsClient || 0, d = new Date(t), dk = A.today === undefined ? "" : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`, u = st[l.uid];
+        if (u) { const k = MAP[l.action]; if (k) u[k]++; if (!String(l.action).startsWith("auth.")) u.total++; u.days[dk] = (u.days[dk] || 0) + 1; if (t > u.lastT) { u.lastT = t; u.last = l; } }
+        if (!String(l.action).startsWith("auth.")) hours[d.getHours()]++;
+        if (l.action === "payment.delete") { const k = l.uid + "|" + dk; delByDay[k] = (delByDay[k] || 0) + 1; }
+        const isWork = /^(payment|debt|customer)\./.test(l.action || "");
+        if (isWork && (d.getHours() < ws || d.getHours() >= we)) { const k = l.uid + "|" + dk; (offBy[k] = offBy[k] || { l, n: 0, dk }).n++; }
+      });
+      const sevO = { high: 0, med: 1, low: 2 };
+      logs.forEach(l => {
+        const t = l.tsClient || 0, base = { uid: l.uid, userName: l.userName, at: t, customerId: l.customerId, customerName: l.customerName };
+        if (l.action === "payment.delete") { const d = new Date(t), dk = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`; const n = delByDay[l.uid + "|" + `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`] || 1; flags.push({ ...base, id: l.id, sev: n >= 3 ? "high" : "med", title: "حذف دفعة", detail: l.before || l.summary, extra: n >= 3 ? `${n} حذف لنفس الموظف في هذا اليوم` : "" }); }
+        else if (l.action === "payment.edit" && l.beforeAmount != null && (Number(l.beforeAmount) !== Number(l.amount) || (l.beforeCurrency && l.beforeCurrency !== l.currency))) { const dec = Number(l.amount) < Number(l.beforeAmount) && l.beforeCurrency === l.currency; flags.push({ ...base, id: l.id, sev: dec ? "high" : "med", title: dec ? "تخفيض مبلغ دفعة" : "تعديل مبلغ دفعة", detail: `من ${A.moneyT(l.beforeAmount, l.beforeCurrency || l.currency)} إلى ${A.moneyT(l.amount, l.currency)}`, extra: l.summary }); }
+        else if (l.action === "customer.delete") flags.push({ ...base, id: l.id, sev: "high", title: "حذف زبون", detail: l.summary });
+        else if (l.action === "debt.delete") flags.push({ ...base, id: l.id, sev: "med", title: "حذف دين", detail: l.summary });
+      });
+      Object.entries(offBy).forEach(([k, o]) => flags.push({ id: "off_" + k, sev: "low", title: "نشاط خارج أوقات العمل", detail: `${o.n} عملية — الدوام ${ws}:00 إلى ${we}:00`, uid: o.l.uid, userName: o.l.userName, at: o.l.tsClient || 0 }));
+      // من بيانات الدفعات: تواريخ قديمة، تكرار، مبالغ كبيرة
+      const pays = S.payments.filter(p => { const c = +(A.toDate(p.createdAt) || 0); return c >= since; }), med = {};
+      A.CURS.forEach(c => { const a = S.payments.filter(p => A.curOf(p) === c).map(p => Number(p.amount) || 0).sort((x, y) => x - y); if (a.length >= 20) med[c] = a[Math.floor(a.length / 2)]; });
+      const seen = new Map();
+      S.payments.forEach(p => { const k = [p.customerId, p.date, p.amount, A.curOf(p)].join("|"); (seen.get(k) || seen.set(k, []).get(k)).push(p); });
+      pays.forEach(p => {
+        const cd = A.toDate(p.createdAt), cday = cd ? `${cd.getFullYear()}-${String(cd.getMonth() + 1).padStart(2, "0")}-${String(cd.getDate()).padStart(2, "0")}` : p.date, diff = Math.round((new Date(cday) - new Date(p.date)) / 86400000);
+        const b = { uid: p.by, userName: p.byName, at: +cd, customerId: p.customerId, customerName: p.customerName };
+        if (diff > 7) flags.push({ ...b, id: "bd_" + p.id, sev: "med", title: "دفعة بتاريخ قديم", detail: `${A.moneyT(p.amount, A.curOf(p))} بتاريخ ${A.fmtDate(p.date)} سُجّلت قبل ${diff} يوماً`, extra: "" });
+        const dups = seen.get([p.customerId, p.date, p.amount, A.curOf(p)].join("|")) || [];
+        if (dups.length > 1 && !p.group && dups[dups.length - 1].id === p.id) flags.push({ ...b, id: "dup_" + p.id, sev: "med", title: "دفعتان متطابقتان", detail: `${A.moneyT(p.amount, A.curOf(p))} للزبون نفسه بتاريخ ${A.fmtDate(p.date)} (${dups.length} مرات)`, extra: "قد يكون إدخالاً مكرراً" });
+        const m = med[A.curOf(p)]; if (m && p.amount >= m * 6) flags.push({ ...b, id: "big_" + p.id, sev: "low", title: "مبلغ كبير غير معتاد", detail: `${A.moneyT(p.amount, A.curOf(p))} (المعتاد نحو ${A.moneyT(m, A.curOf(p))})`, extra: "" });
+        const u = st[p.by]; if (u) { const cu = A.curOf(p); u.collected[cu] = (u.collected[cu] || 0) + p.amount; u.collectedN++; }
+      });
+      flags.sort((a, b) => sevO[a.sev] - sevO[b.sev] || b.at - a.at);
+      return { st, flags, hours };
+    },
+    update() {
+      const el = this.el; if (!el || !A.can("admin")) return; const body = $("#stBody", el); if (!body) return;
+      $("#stChips", el).innerHTML = [[1, "اليوم"], [7, "آخر 7 أيام"], [30, "آخر 30 يوماً"]].map(([d, l]) => `<button class="chip ${this.days === d ? "on" : ""}" data-d="${d}">${l}</button>`).join("");
+      if (!this.loaded) { body.innerHTML = H.skeleton(4); return; }
+      if (this.err) { body.innerHTML = `<div class="card">${H.empty("alert", "تعذّر تحميل السجل", esc(this.err.message || this.err.code || ""))}</div>`; return; }
+      const logs = this.allLogs(), R = this.analyze(logs), st = Object.values(R.st).sort((a, b) => b.total - a.total), rev = S.audit || {};
+      const open = R.flags.filter(f => !rev[f.id]), shown = this.showReviewed ? R.flags : open; this.openFlags = open;
+      const online = S.profiles.filter(p => A.isOnline(p.id)), delTot = A.sum(st, u => u.payDel + u.debtDel + u.custDel), act = A.sum(st, u => u.total);
+      const coll = {}; st.forEach(u => Object.entries(u.collected).forEach(([c, v]) => (coll[c] = (coll[c] || 0) + v)));
+      const kp = [["users", "#34d399", `<span class="num">${online.length}</span>`, "متصلون الآن", online.map(p => esc(p.name)).join("، ") || "لا أحد"], ["activity", "#818cf8", `<span class="num">${A.num(act)}</span>`, "عملية في الفترة", ""], ["dollar", "#22d3ee", A.mm(coll), "محصَّل في الفترة", ""], ["trash", "#fb7185", `<span class="num">${delTot}</span>`, "عمليات حذف", ""], ["alert", "#fbbf24", `<span class="num">${open.length}</span>`, "تنبيهات تحتاج مراجعة", `${open.filter(f => f.sev === "high").length} عالية`]];
+      const maxH = Math.max(1, ...R.hours), nDays = Math.min(this.days === 1 ? 1 : this.days, 14);
+      const dayKeys = Array.from({ length: Math.max(nDays, 7) }, (_, i) => { const d = new Date(); d.setDate(d.getDate() - (Math.max(nDays, 7) - 1 - i)); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; });
+      const spark = u => { const mx = Math.max(1, ...dayKeys.map(k => u.days[k] || 0)); return `<div class="spark">${dayKeys.map(k => `<i style="height:${Math.max(6, (u.days[k] || 0) / mx * 100)}%;opacity:${u.days[k] ? 1 : .25}" title="${A.fmtDate(k)}: ${u.days[k] || 0}"></i>`).join("")}</div>`; };
+      const SEV = { high: ["bad", "عالية"], med: ["warn", "متوسطة"], low: ["info", "منخفضة"] };
+      body.innerHTML = `<div class="kpis five">${kp.map(([i, c, v, l, sub]) => `<div class="kpi" style="--k:${c}"><div class="k-ico">${ic(i)}</div><div class="k-val">${v}</div><div class="k-lbl">${l}</div>${sub ? `<div class="k-sub">${sub}</div>` : ""}</div>`).join("")}</div>
+        <div class="emp-grid">${st.map(u => { const on = A.isOnline(u.p.id), pr = S.presence[u.p.id], last = u.last; return `<div class="card emp"><div class="row" style="gap:12px;margin-bottom:12px">${A.avatar(u.p.name, "", on)}<div class="grow" style="min-width:0"><b style="display:block">${esc(u.p.name)}</b><small class="faint">${A.roleLabel(u.p.role)} • ${on ? '<span class="ok">متصل الآن</span>' : pr ? "آخر ظهور " + A.ago(pr.lastSeen) : "لم يدخل بعد"}</small></div>${u.p.role === "staff" ? `<button class="icon-btn sm" data-perm="${u.p.id}" title="الصلاحيات">${ic("shield", "sm")}</button>` : ""}</div>
+          <div class="muted" style="font-size:12.5px;margin-bottom:12px;min-height:38px">${last ? `<b>آخر عملية:</b> ${esc(last.summary)} <span class="faint">(${A.ago(last.tsClient)})</span>` : "لا نشاط في هذه الفترة"}</div>
+          <div class="emp-stats"><div><b class="num">${u.pay}</b><small>دفعات</small></div><div><b class="num">${u.debt + u.settle}</b><small>ديون/تسديد</small></div><div><b class="num">${u.custAdd + u.custEdit + u.payEdit + u.debtEdit}</b><small>إضافة/تعديل</small></div><div class="${u.payDel + u.debtDel + u.custDel ? "bad" : ""}"><b class="num">${u.payDel + u.debtDel + u.custDel}</b><small>حذف</small></div><div><b class="num">${u.login}</b><small>دخول</small></div></div>
+          <div class="row between" style="margin:12px 0 8px;font-size:13px"><span class="muted">المحصَّل</span><b class="ok">${A.mm(u.collected)}</b></div>${spark(u)}
+          <button class="btn sm btn-soft block" style="margin-top:12px" data-logs="${u.p.id}">${ic("activity", "sm")} سجل هذا الموظف</button></div>`; }).join("")}</div>
+        <div class="grid-dash two" style="align-items:start"><div class="card"><div class="card-head"><div><h3>⚠ تنبيهات تحتاج مراجعتك (${open.length})</h3><small>حذف، تخفيض مبالغ، تواريخ قديمة، تكرار، نشاط خارج الدوام</small></div><div class="row wrap">${open.length ? `<button class="btn sm btn-ok" data-rev="*">${ic("check", "sm")} تمت مراجعة الكل</button>` : ""}<button class="btn sm btn-ghost" data-showrev="1">${this.showReviewed ? "إخفاء المُراجَع" : "إظهار المُراجَع"}</button></div></div>
+          ${shown.length ? shown.slice(0, 60).map(f => `<div class="flag ${f.sev} ${rev[f.id] ? "done" : ""}"><div class="row between" style="gap:10px;align-items:flex-start"><div style="min-width:0"><div class="row wrap" style="gap:8px"><span class="badge ${SEV[f.sev][0]}">${SEV[f.sev][1]}</span><b>${esc(f.title)}</b></div><div style="margin-top:4px;font-size:13.5px">${esc(f.detail || "")}${f.extra ? ` <span class="warn">• ${esc(f.extra)}</span>` : ""}</div><small class="faint" style="display:flex;gap:12px;flex-wrap:wrap;margin-top:4px"><span>${ic("user", "sm")} ${esc(f.userName || "—")}</span><span>${ic("clock", "sm")} ${A.fmtDateTime(f.at)}</span>${f.customerId ? `<a class="link" href="#/customer/${f.customerId}">${esc(f.customerName || "الزبون")}</a>` : ""}</small></div>${rev[f.id] ? '<span class="badge ok">مُراجَع</span>' : `<button class="btn sm btn-soft" data-rev="${esc(f.id)}">${ic("check", "sm")} تمت المراجعة</button>`}</div></div>`).join("") : H.empty("shield", "لا توجد تنبيهات 🎉", "لم يُرصد أي نشاط يحتاج مراجعتك في هذه الفترة")}</div>
+          <div class="stack"><div class="card"><div class="card-head"><h3>النشاط حسب ساعات اليوم</h3><small>كل الموظفين</small></div><div class="hchart">${R.hours.map((n, h) => `<div class="hc"><i style="height:${Math.max(n ? 6 : 2, n / maxH * 100)}%" title="${h}:00 — ${n} عملية"></i><span>${h % 3 === 0 ? h : ""}</span></div>`).join("")}</div></div>
+          <div class="card"><div class="card-head"><h3>البث المباشر للنشاط</h3><small>أحدث العمليات لحظة بلحظة</small></div><div class="timeline">${logs.filter(l => !String(l.action).startsWith("auth.")).slice(0, 12).map(l => H.logItem(l)).join("") || H.empty("activity", "لا نشاط")}</div><a class="link" href="#/logs">عرض السجل الكامل</a></div></div></div>`;
+    }
   };
 
   /* ═════════════════ الفواتير والطباعة ═════════════════ */

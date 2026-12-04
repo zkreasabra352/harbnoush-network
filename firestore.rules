@@ -10,10 +10,16 @@ service cloud.firestore {
     function active()   { return hasProf() && prof().active == true; }
     function isAdmin()  { return active() && prof().role == 'admin'; }
     function canWrite() { return active() && prof().role in ['admin', 'staff']; }
-    function staffMayDelete() {
-      return get(/databases/$(database)/documents/meta/settings).data.get('staffCanDelete', false) == true;
-    }
-    function canDelete() { return isAdmin() || (canWrite() && staffMayDelete()); }
+
+    function settingsPath() { return /databases/$(database)/documents/meta/settings; }
+    function staffMayDelete() { return exists(settingsPath()) && get(settingsPath()).data.get('staffCanDelete', false) == true; }
+
+    // ───────── صلاحيات الموظف الدقيقة (تُحدَّد من صفحة «المستخدمون») ─────────
+    function perms() { return prof().get('perms', {}); }
+    // المدير: كل شيء. الموظف: حسب الصلاحية، وإن لم تُحدَّد فالقيمة الافتراضية dflt
+    function perm(k, dflt) { return isAdmin() || (canWrite() && perms().get(k, dflt) == true); }
+    // تحديث اسم الزبون فقط داخل دفعاته وديونه (عند تعديل اسمه)
+    function onlyNameChanged() { return canWrite() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['customerName']); }
 
     // ───────── الملفات الشخصية للمستخدمين ─────────
     match /profiles/{uid} {
@@ -39,26 +45,28 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
-    // ───────── البيانات الأساسية ─────────
+    // ───────── البيانات الأساسية (مع الصلاحيات الدقيقة) ─────────
     match /customers/{id} {
       allow read: if active();
-      allow create, update: if canWrite();
-      allow delete: if canDelete();
+      allow create, update: if perm('cust', true);
+      allow delete: if perm('delCust', false);
     }
     match /payments/{id} {
       allow read: if active();
-      allow create, update: if canWrite();
-      allow delete: if canDelete();
+      allow create: if perm('pay', true);
+      allow update: if perm('editPay', true) || onlyNameChanged();
+      allow delete: if perm('delPay', staffMayDelete());
     }
     match /debts/{id} {
       allow read: if active();
-      allow create, update: if canWrite();
-      allow delete: if canDelete();
+      allow create: if perm('debt', true);
+      allow update: if perm('debt', true) || onlyNameChanged();
+      allow delete: if perm('delDebt', staffMayDelete());
     }
 
     // ───────── السجل (لا يُعدَّل ولا يُحذف — تدقيق كامل) ─────────
     match /activity/{id} {
-      allow read: if active();
+      allow read: if isAdmin() || (active() && perms().get('logs', true) == true);
       allow create: if active() && request.resource.data.uid == request.auth.uid;
       allow update, delete: if false;
     }

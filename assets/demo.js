@@ -36,6 +36,7 @@
       else if (v && v.__au) { const cur = Array.isArray(out[k]) ? out[k].slice() : []; v.__au.forEach(x => { if (!cur.some(y => ser(y) === ser(x))) cur.push(x); }); out[k] = cur; }
       else if (v && v.__ar) { out[k] = (Array.isArray(out[k]) ? out[k] : []).filter(y => !v.__ar.some(x => ser(y) === ser(x))); }
       else if (v && v.__del) delete out[k];
+      else if (merge && v && typeof v === "object" && !Array.isArray(v) && !(v instanceof TS) && out[k] && typeof out[k] === "object" && !Array.isArray(out[k]) && !(out[k] instanceof TS)) out[k] = resolve(out[k], v, true);
       else out[k] = v;
     }
     return out;
@@ -162,6 +163,7 @@
     const cols = { profiles: {}, presence: {}, meta: {}, customers: {}, payments: {}, debts: {}, activity: {} };
     const roles = { u_admin: "admin", u_ahmad: "staff", u_sara: "staff", u_view: "viewer" };
     users.forEach(u => { cols.profiles[u.uid] = { name: u.name, email: u.email, role: roles[u.uid], active: true, createdAt: new TS(Date.now() - 86400000 * 120) }; });
+    cols.profiles.u_ahmad.perms = { pay: true, editPay: false, delPay: false, debt: true, delDebt: false, cust: true, delCust: false, reports: false, export: false, logs: false };
     cols.presence.u_ahmad = { name: "أحمد", lastSeen: new TS(Date.now() - 20000), online: true };
     cols.presence.u_sara = { name: "سارة", lastSeen: new TS(Date.now() - 3600000 * 5), online: false };
     cols.meta.bootstrap = { by: "u_admin", at: new TS(Date.now()) };
@@ -224,6 +226,16 @@
     });
     cols.users_2027 = {}; Object.entries(cols.users).slice(0, 4).forEach(([k, v]) => { cols.users_2027[k] = { ...v, copiedFrom2026: true, createdAt: "2026-10-05" }; });
     cols.old_debts = { d1: { customerId: "1", amount: "35$", cableShare: "كبل 30 متر", cutShare: "", macShare: "", noteShare: "", date: "2026-03-01" }, d2: { customerId: "3", amount: "200", cableShare: "", cutShare: "قطعة وصل", macShare: "", noteShare: "", date: "2026-04-01" } };
+    // ---- نشاط تجريبي لمراقبة الموظفين: حذف، تخفيض مبلغ، نشاط ليلي، دخول، دفعات بتاريخ قديم ومكررة ----
+    const nowMs = Date.now(), H1 = 3600000, cA = cust[0], cB = cust[1], cC = cust[2];
+    [["u_ahmad", 5], ["u_sara", 4], ["u_admin", 6]].forEach(([u, h]) => L("auth.login", "auth", "", null, "فتح الموقع من " + (u === "u_admin" ? "ويندوز • Chrome" : "أندرويد • Chrome"), u, nowMs - h * H1, { device: "demo" }));
+    [3, 2, 1].forEach(h => L("payment.delete", "payment", rid(), cA, `حذف دفعة 10$ للزبون «${cA.d.name}» (اليوم)`, "u_sara", nowMs - h * H1, { amount: 10, currency: "USD", before: `$10 • اليوم • عن الشهر الحالي • سجّلها أحمد` }));
+    L("payment.edit", "payment", rid(), cB, `تعديل دفعة «${cB.d.name}» من $25 إلى $15`, "u_ahmad", nowMs - 2 * H1, { amount: 15, currency: "USD", beforeAmount: 25, beforeCurrency: "USD", before: "$25 / 2026-10", after: "$15 / 2026-10" });
+    const night = new Date(); night.setHours(2, 40, 0, 0); L("payment.add", "payment", rid(), cC, `دفعة $5 من «${cC.d.name}» (ليلاً)`, "u_ahmad", night.getTime(), { amount: 5, currency: "USD" });
+    L("customer.delete", "customer", rid(), null, "حذف الزبون «زبون قديم» مع 4 دفعة و0 دين", "u_sara", nowMs - 26 * H1, {});
+    const today0 = new Date(), tds = ds(today0.getFullYear(), today0.getMonth(), today0.getDate()), old0 = new Date(nowMs - 20 * 86400000), ods = ds(old0.getFullYear(), old0.getMonth(), old0.getDate());
+    cols.payments[rid()] = { year: "2027", customerId: cB.id, customerName: cB.d.name, amount: 15, currency: "USD", speed: "سرعة 1", date: ods, period: ods.slice(0, 7), months: 1, method: "cash", note: "", receipt: "HN-OLD1", by: "u_sara", byName: "سارة", createdAt: new TS(nowMs - H1) };
+    for (let q = 0; q < 2; q++) cols.payments[rid()] = { year: "2027", customerId: cC.id, customerName: cC.d.name, amount: 5, currency: "USD", speed: "سرعة 1", date: tds, period: tds.slice(0, 7), months: 1, method: "cash", note: "", receipt: "HN-DUP" + q, by: "u_ahmad", byName: "أحمد", createdAt: new TS(nowMs - 40 * 60000 + q * 60000) };
     logs.forEach(l => { cols.activity[rid()] = l; });
     return { cols, users };
   }

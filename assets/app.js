@@ -67,7 +67,7 @@
   }
 
   /* ───────────── الهيكل ───────────── */
-  const NAV = [["dashboard", "الرئيسية", "home"], ["customers", "الزبائن", "users"], ["debts", "الديون", "box"], ["reports", "التقارير", "chart"], ["archive", window.ARCHIVE_LABEL || "جرد 2026", "calendar", false, window.ARCHIVE_URL], ["logs", "السجلات", "activity"], ["users", "المستخدمون", "shield", "admin"], ["settings", "الإعدادات", "sliders"]];
+  const NAV = [["dashboard", "الرئيسية", "home"], ["customers", "الزبائن", "users"], ["debts", "الديون", "box"], ["reports", "التقارير", "chart", false, null, "reports"], ["archive", window.ARCHIVE_LABEL || "جرد 2026", "calendar", false, window.ARCHIVE_URL], ["logs", "السجلات", "activity", false, null, "logs"], ["staff", "مراقبة الموظفين", "eye", true], ["users", "المستخدمون", "shield", "admin"], ["settings", "الإعدادات", "sliders"]];
   function buildShell() {
     const app = $("#app"); if (app.dataset.built) return; app.dataset.built = 1;
     app.innerHTML = `
@@ -89,18 +89,19 @@
     $("#collapseBtn").onclick = () => { app.classList.toggle("collapsed"); localStorage.setItem("hn_collapsed", app.classList.contains("collapsed") ? "1" : "0"); };
     if (localStorage.getItem("hn_collapsed") === "1") app.classList.add("collapsed");
     $("#searchBtn").onclick = openPalette;
-    $("#midAdd").onclick = () => (A.can("write") ? A.V.paymentForm() : A.toast("حسابك للقراءة فقط", { type: "warn" }));
+    $("#midAdd").onclick = () => A.need("pay") && A.V.paymentForm();
     $("#bellBtn").onclick = e => { e.stopPropagation(); toggleDD("bell"); }; $("#avBtn").onclick = e => { e.stopPropagation(); toggleDD("av"); };
     document.addEventListener("click", e => { if (!e.target.closest(".dropdown")) closeDD(); });
     $("#nav").addEventListener("click", () => app.classList.remove("side-open"));
   }
   function renderNav() {
     const T = S.totals || {}, admin = A.can("admin");
-    $("#nav").innerHTML = NAV.filter(n => !n[3] || admin).map(([k, l, i, adm, url]) => url ? `<a href="${esc(url)}" target="_blank" rel="noopener" data-ext="1" title="يفتح موقع الجرد القديم في تبويب جديد">${ic(i)}<span>${l}</span><span style="margin-inline-start:auto;opacity:.6">${ic("ext", "sm")}</span></a>` : `<a href="#/${k}" data-n="${k}">${ic(i)}<span>${l}</span>${k === "customers" && T.late ? `<b class="tag">${T.late}</b>` : ""}${k === "debts" && T.overdueDebts ? `<b class="tag">${T.overdueDebts}</b>` : ""}</a>`).join("") + `<div class="sep"></div><a href="#" id="navOut">${ic("logout")}<span>تسجيل الخروج</span></a>`;
+    $("#nav").innerHTML = NAV.filter(n => (!n[3] || admin) && (!n[5] || A.can(n[5]))).map(([k, l, i, adm, url]) => url ? `<a href="${esc(url)}" target="_blank" rel="noopener" data-ext="1" title="يفتح موقع الجرد القديم في تبويب جديد">${ic(i)}<span>${l}</span><span style="margin-inline-start:auto;opacity:.6">${ic("ext", "sm")}</span></a>` : `<a href="#/${k}" data-n="${k}">${ic(i)}<span>${l}</span>${k === "customers" && T.late ? `<b class="tag">${T.late}</b>` : ""}${k === "debts" && T.overdueDebts ? `<b class="tag">${T.overdueDebts}</b>` : ""}</a>`).join("") + `<div class="sep"></div><a href="#" id="navOut">${ic("logout")}<span>تسجيل الخروج</span></a>`;
     $("#navOut").onclick = e => { e.preventDefault(); logout(); }; markNav();
+    const rb = $("#bnav [data-n=\"reports\"]"); if (rb) rb.style.display = A.can("reports") ? "" : "none";
   }
   const markNav = () => { const n = (location.hash.slice(2).split(/[/?]/)[0]) || "dashboard"; $$("[data-n]").forEach(a => a.classList.toggle("active", a.dataset.n === n || (n === "customer" && a.dataset.n === "customers"))); $$("#bnav [data-n]").forEach(a => a.classList.toggle("on", a.dataset.n === n || (n === "customer" && a.dataset.n === "customers"))); };
-  const logout = async () => { const ok = await A.confirm({ title: "تسجيل الخروج", icon: "logout", danger: false, text: "هل تريد تسجيل الخروج من حسابك؟", ok: "خروج" }); if (ok) A.auth.signOut(); };
+  const logout = async () => { const ok = await A.confirm({ title: "تسجيل الخروج", icon: "logout", danger: false, text: "هل تريد تسجيل الخروج من حسابك؟", ok: "خروج" }); if (!ok) return; try { await Promise.race([A.logSession("out"), new Promise(r => setTimeout(r, 900))]); } catch (e) { } try { sessionStorage.removeItem("hn_sess_" + S.user.uid); } catch (e) { } A.auth.signOut(); };
 
   /* ───────────── القوائم المنسدلة (إشعارات/حساب) ───────────── */
   let ddOpen = null;
@@ -137,10 +138,10 @@
     if ($("#palette")) return; const root = $("#modalRoot"), ov = document.createElement("div"); ov.className = "overlay"; ov.id = "palette";
     ov.innerHTML = `<div class="modal"><div class="p-in">${ic("search")}<input id="pIn" placeholder="ابحث عن زبون، صفحة، أو إجراء..." autocomplete="off"><kbd class="faint" style="font-size:11px">Esc</kbd></div><div class="p-list" id="pList"></div></div>`; root.appendChild(ov);
     const inp = $("#pIn", ov), list = $("#pList", ov); let items = [], idx = 0;
-    const acts = [["إضافة دفعة جديدة", "dollar", () => A.V.paymentForm(), "write"], ["إضافة زبون جديد", "userplus", () => A.V.customerForm(), "write"], ["تسجيل دين", "box", () => A.V.debtForm(), "write"], ["تبديل المظهر", "moon", () => A.setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark")], ["تسجيل الخروج", "logout", logout]];
+    const acts = [["إضافة دفعة جديدة", "dollar", () => A.V.paymentForm(), "pay"], ["إضافة زبون جديد", "userplus", () => A.V.customerForm(), "cust"], ["تسجيل دين", "box", () => A.V.debtForm(), "debt"], ["تبديل المظهر", "moon", () => A.setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark")], ["تسجيل الخروج", "logout", logout]];
     const draw = () => {
       const q = inp.value.trim().toLowerCase(); items = [];
-      const pages = NAV.filter(n => (!n[3] || A.can("admin")) && (!q || n[1].includes(q))).map(n => ({ sec: "الصفحات", t: n[1], i: n[2], fn: () => (n[4] ? window.open(n[4], "_blank", "noopener") : A.go("#/" + n[0])) }));
+      const pages = NAV.filter(n => (!n[3] || A.can("admin")) && (!n[5] || A.can(n[5])) && (!q || n[1].includes(q))).map(n => ({ sec: "الصفحات", t: n[1], i: n[2], fn: () => (n[4] ? window.open(n[4], "_blank", "noopener") : A.go("#/" + n[0])) }));
       const ac = acts.filter(a => (!a[3] || A.can(a[3])) && (!q || a[0].includes(q))).map(a => ({ sec: "إجراءات", t: a[0], i: a[1], fn: a[2] }));
       const cs = q ? S.allCustomers.filter(c => [c.name, c.nameEn, c.phone, c.address].join(" ").toLowerCase().includes(q)).sort((x, y) => (y._y === S.year) - (x._y === S.year)).slice(0, 8).map(c => ({ sec: "الزبائن", t: c.name, i: "user", s: c._y !== S.year ? "جرد " + c._y : (c.phone || c.address || ""), fn: () => A.go("#/customer/" + c.id) })) : [];
       items = [...cs, ...ac, ...pages]; idx = Math.min(idx, Math.max(0, items.length - 1)); let last = "";
@@ -164,6 +165,7 @@
   function route() {
     if (!S.user || !S.me) return; const raw = location.hash.slice(2), [path, qs] = raw.split("?"), parts = path.split("/"), name = parts[0] || "dashboard";
     const params = Object.fromEntries(new URLSearchParams(qs || "")); params.id = parts[1] ? decodeURIComponent(parts[1]) : undefined;
+    const needP = { reports: "reports", logs: "logs", staff: "admin", users: "admin" }[name]; if (needP && !A.can(needP)) { A.toast("ليست لديك صلاحية لفتح هذه الصفحة", { type: "warn" }); if (location.hash !== "#/dashboard") { location.hash = "#/dashboard"; return; } }
     const view = A.views[name] || A.views.dashboard; if (A.cur && A.cur.unmount) A.cur.unmount(); A.cur = view;
     A.recompute(); const host = $("#view"); host.innerHTML = ""; view.mount(host, params); if (view.update) view.update();
     $("#pageTitle").textContent = view.title || ""; markNav(); window.scrollTo(0, 0); $("#app").classList.remove("side-open"); closeDD();
@@ -183,6 +185,7 @@
   let started = false;
   function showApp() {
     $("#login").classList.add("hide"); netStop(); buildShell(); const app = $("#app"); app.classList.add("on"); renderNav(); renderTop(); renderSync(); started = true;
+    try { const sk = "hn_sess_" + S.user.uid; if (!sessionStorage.getItem(sk)) { sessionStorage.setItem(sk, "1"); A.logSession("in"); } } catch (e) { }
     if (!location.hash || location.hash === "#") location.hash = "#/dashboard"; route(); hideBoot();
   }
   function boot() {
