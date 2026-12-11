@@ -64,6 +64,33 @@ service cloud.firestore {
       allow delete: if perm('delDebt', staffMayDelete());
     }
 
+    // ───────── سلة المحذوفات: الموظف يُنشئ (عند الحذف) والمدير وحده يقرأ ويستعيد ويحذف نهائياً ─────────
+    match /trash/{id} {
+      allow create: if canWrite();
+      allow read, update, delete: if isAdmin();
+    }
+
+    // ───────── تذكيرات التجديد (من أرسل تذكيراً لمن) ─────────
+    match /reminders/{id} {
+      allow read: if active();
+      allow create, update: if canWrite();
+      allow delete: if isAdmin();
+    }
+
+    // ───────── المصاريف (بصلاحية «المصاريف» فقط) ─────────
+    match /expenses/{id} {
+      allow read: if isAdmin() || (active() && perms().get('expenses', false) == true);
+      allow create, update, delete: if perm('expenses', false);
+    }
+
+    // ───────── إغلاق الصندوق اليومي ─────────
+    match /closings/{id} {
+      allow read: if isAdmin() || (active() && resource.data.uid == request.auth.uid);
+      allow create: if canWrite() && request.resource.data.uid == request.auth.uid;
+      allow update: if isAdmin() || (canWrite() && resource.data.uid == request.auth.uid && resource.data.confirmed != true && request.resource.data.uid == request.auth.uid);
+      allow delete: if false;
+    }
+
     // ───────── السجل (لا يُعدَّل ولا يُحذف — تدقيق كامل) ─────────
     match /activity/{id} {
       allow read: if isAdmin() || (active() && perms().get('logs', true) == true);

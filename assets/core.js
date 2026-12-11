@@ -118,11 +118,11 @@
 
   /* ───────────────────────── الحالة العامة ───────────────────────── */
   const DEFAULT_SETTINGS = {
-    companyName: "Harbnoush Network", companyPhone: "", companyAddress: "", defaultCurrency: "USD", invoicePrefix: "HN", activeYear: "2027", workStart: 7, workEnd: 23,
+    companyName: "Harbnoush Network", companyPhone: "", companyAddress: "", defaultCurrency: "USD", invoicePrefix: "HN", activeYear: "2027", workStart: 7, workEnd: 23, remindTemplate: "مرحباً {name} 🌟\nنذكّرك من {company} بأن اشتراك الإنترنت {when}.\nالمبلغ المعتاد: {amount}\nنشكر لك ثقتك بنا.",
     invoiceFooter: "شكراً لثقتكم بنا.", staffCanDelete: false, dueDay: 10, plans: []
   };
   const S = (A.S = {
-    user: null, me: null, audit: {}, _permSig: "", customers: [], payments: [], debts: [], allCustomers: [], allPayments: [], allDebts: [], _pay: [], _debt: [], _xPay: {}, _xDebt: {}, _subYear: "", year: "2027", logs: [], profiles: [], presence: {},
+    user: null, me: null, audit: {}, _permSig: "", customers: [], payments: [], debts: [], allCustomers: [], allPayments: [], allDebts: [], expenses: [], reminders: {}, _pay: [], _debt: [], _xPay: {}, _xDebt: {}, _subYear: "", year: "2027", logs: [], profiles: [], presence: {},
     settings: { ...DEFAULT_SETTINGS }, cMap: {}, pMap: {}, agg: {}, ready: {}, notifs: [], logLimit: 400,
     online: navigator.onLine, pending: false, sessionStart: Date.now()
   });
@@ -135,12 +135,12 @@
     ["pay", "تسجيل دفعات جديدة"], ["editPay", "تعديل الدفعات"], ["delPay", "حذف الدفعات"],
     ["debt", "إدارة الديون (إضافة / تعديل / تسديد)"], ["delDebt", "حذف الديون"],
     ["cust", "إضافة وتعديل الزبائن"], ["delCust", "حذف الزبائن"],
-    ["reports", "رؤية التقارير"], ["export", "تصدير Excel وطباعة التقارير"], ["logs", "رؤية سجل النشاط ونشاط بقية الموظفين"]
+    ["reports", "رؤية التقارير"], ["export", "تصدير Excel وطباعة التقارير"], ["logs", "رؤية سجل النشاط ونشاط بقية الموظفين"], ["expenses", "إدارة المصاريف ورؤية صافي الربح"]
   ];
   A.PRESETS = {
-    collector: { label: "موظف تحصيل", perms: { pay: true, editPay: false, delPay: false, debt: true, delDebt: false, cust: true, delCust: false, reports: false, export: false, logs: false } },
-    full: { label: "موظف كامل (بلا حذف)", perms: { pay: true, editPay: true, delPay: false, debt: true, delDebt: false, cust: true, delCust: false, reports: true, export: true, logs: false } },
-    manager: { label: "مشرف", perms: { pay: true, editPay: true, delPay: true, debt: true, delDebt: true, cust: true, delCust: false, reports: true, export: true, logs: true } }
+    collector: { label: "موظف تحصيل", perms: { pay: true, editPay: false, delPay: false, debt: true, delDebt: false, cust: true, delCust: false, reports: false, export: false, logs: false, expenses: false } },
+    full: { label: "موظف كامل (بلا حذف)", perms: { pay: true, editPay: true, delPay: false, debt: true, delDebt: false, cust: true, delCust: false, reports: true, export: true, logs: false, expenses: false } },
+    manager: { label: "مشرف", perms: { pay: true, editPay: true, delPay: true, debt: true, delDebt: true, cust: true, delCust: false, reports: true, export: true, logs: true, expenses: false } }
   };
   /** الصلاحيات الفعلية لحساب: المدير كل شيء، المراقب عرض فقط، والموظف حسب perms (وإن لم تُحدَّد فالسلوك القديم) */
   A.permOf = p => {
@@ -170,7 +170,7 @@
   };
   A.FV = () => firebase.firestore.FieldValue;
   A.TS = () => firebase.firestore.Timestamp;
-  const col = n => A.db.collection(COLS[n]);
+  const col = n => A.db.collection(COLS[n] || n);
   A.col = col;
 
   A.createAuthUser = async (email, pass) => {
@@ -202,6 +202,20 @@
 
   /* ───────────────────────── الاشتراكات اللحظية ───────────────────────── */
   const unsubs = [];
+  const pad2 = n => String(n).padStart(2, "0");
+  A.daysBetween = (a, b) => Math.round((new Date(b + "T12:00:00") - new Date(a + "T12:00:00")) / 86400000);
+  /** موعد التجديد القادم: يوم التجديد المحدد للزبون، وإلا يوم آخر دفعة، وإلا يوم بدء الاشتراك — في الشهر التالي لآخر شهر مدفوع */
+  A.nextDue = (c, a) => {
+    const day = Number(c.renewDay) || Number(String(a.last || c.startDate || "").slice(8, 10)) || 1, nm = A.addMonths(a.paidUntil, 1), [y, m] = nm.split("-").map(Number), dim = new Date(y, m, 0).getDate();
+    return `${y}-${pad2(m)}-${pad2(Math.min(day, dim))}`;
+  };
+  A.dueLabel = a => { const d = a.daysLeft; return d == null ? "—" : d < 0 ? `انتهى منذ ${-d} يوم` : d === 0 ? "ينتهي اليوم" : d === 1 ? "ينتهي غداً" : `بعد ${d} أيام`; };
+  A.remindText = c => {
+    const a = S.agg[c.id] || {}, tpl = S.settings.remindTemplate || DEFAULT_SETTINGS.remindTemplate, d = a.nextDue ? A.fmtDate(a.nextDue) : "";
+    const when = a.daysLeft == null ? "يحتاج تجديداً" : a.daysLeft < 0 ? `انتهى بتاريخ ${d}` : a.daysLeft === 0 ? `ينتهي اليوم (${d})` : a.daysLeft === 1 ? `ينتهي غداً (${d})` : `ينتهي بتاريخ ${d}`;
+    return tpl.replace(/\{name\}/g, c.name).replace(/\{company\}/g, S.settings.companyName || "").replace(/\{when\}/g, when).replace(/\{date\}/g, d).replace(/\{amount\}/g, a.count ? A.moneyT(a.lastAmt, a.lastCur) : "");
+  };
+  A.markReminded = c => { const a = S.agg[c.id] || {}; return A.write(b => b.set(col("reminders").doc(c.id), { customerId: c.id, name: c.name, atMs: Date.now(), at: A.FV().serverTimestamp(), due: a.nextDue || "", by: S.user.uid, byName: (S.me && S.me.name) || "" }), logBase("customer.remind", "customer", c.id, `إرسال تذكير تجديد للزبون «${c.name}» (${A.dueLabel(a)})`, { customerId: c.id, customerName: c.name })); };
   A.activeYear = () => String(S.settings.activeYear || "2027");
   const compute = () => {
     const today = A.today(), cur = A.monthKey(), dueDay = Number(S.settings.dueDay) || 10, dom = new Date().getDate();
@@ -236,12 +250,15 @@
         a.pay = (a.late <= 1 && dom < dueDay && a.paidUntil) ? "due" : "late";
       }
     });
+    // ── مواعيد التجديد: متى يستحق الاشتراك القادم لكل زبون فعّال ──
+    const ex = { late: 0, d0: 0, d1: 0, d3: 0, d7: 0 };
+    S.allCustomers.forEach(c => { const a = S.agg[c.id]; a.nextDue = ""; a.daysLeft = null; if (c._y !== S.year || c.status !== "active" || !a.paidUntil) return; a.nextDue = A.nextDue(c, a); a.daysLeft = A.daysBetween(today, a.nextDue); const dl = a.daysLeft; if (dl < 0) ex.late++; else { if (dl === 0) ex.d0++; if (dl === 1) ex.d1++; if (dl <= 3) ex.d3++; if (dl <= 7) ex.d7++; } });
     const od = {}; S.debts.forEach(d => { const r = (Number(d.amount) || 0) - (Number(d.paid) || 0); if (r > 0.0001) { const k = A.curOf(d); od[k] = (od[k] || 0) + r; } });
     S.totals = {
       customers: S.customers.length, active: S.customers.filter(c => c.status === "active").length,
       late: S.customers.filter(c => S.agg[c.id].pay === "late").length, due: S.customers.filter(c => S.agg[c.id].pay === "due").length,
       openDebt: od, debtors: S.customers.filter(c => S.agg[c.id].hasDebt).length,
-      overdueDebts: S.debts.filter(d => d.dueDate && d.dueDate < today && (Number(d.amount) - Number(d.paid || 0)) > 0.0001).length
+      exp: ex, overdueDebts: S.debts.filter(d => d.dueDate && d.dueDate < today && (Number(d.amount) - Number(d.paid || 0)) > 0.0001).length
     };
   };
   A.recompute = compute;
@@ -265,6 +282,7 @@
     sub("presence", col("presence"), s => { S.presence = {}; s.docs.forEach(d => (S.presence[d.id] = d.data())); });
     sub("settings", col("meta").doc("settings"), d => { S.settings = { ...DEFAULT_SETTINGS, ...(d.exists ? d.data() : {}) }; A.subYear(); });
     if (A.can("logs")) A.subLogs(); else S.ready.logs = true;
+    sub("reminders", col("reminders").where("atMs", ">=", Date.now() - 7 * 86400000), s => { S.reminders = {}; s.docs.forEach(d => (S.reminders[d.id] = d.data())); });
     if (A.can("admin")) sub("audit", col("meta").doc("audit"), d => { S.audit = d.exists ? (d.data().reviewed || {}) : {}; });
     A.startPresence();
   };
@@ -275,6 +293,8 @@
     S.ready.payments = false; S.ready.debts = false; S._xPay = {}; S._xDebt = {}; S._hist = {};
     A._unPay = sub("payments", col("payments").where("year", "==", y), s => { S._pay = docsOf(s); });
     A._unDebt = sub("debts", col("debts").where("year", "==", y), s => { S._debt = docsOf(s); });
+    if (A._unExp) A._unExp(); S.expenses = [];
+    if (A.can("expenses")) A._unExp = sub("expenses", col("expenses").where("year", "==", y), s => { S.expenses = docsOf(s); }); else { A._unExp = null; S.ready.expenses = true; }
   };
   /** يجلب دفعات وديون زبون من سنة غير سنة العمل (مرة واحدة) */
   A.loadHistory = async id => {
@@ -364,7 +384,7 @@
   };
   A.yearOfCustomer = id => (S.cMap[id] && S.cMap[id]._y) || S.year;
   A.saveCustomer = (id, d) => {
-    const clean = { name: d.name.trim().replace(/\s+/g, " "), nameEn: (d.nameEn || "").trim().replace(/\s+/g, " "), phone: (d.phone || "").trim(), address: (d.address || "").trim(), status: d.status || "active", startDate: d.startDate || A.today(), notes: (d.notes || "").trim() };
+    const clean = { name: d.name.trim().replace(/\s+/g, " "), nameEn: (d.nameEn || "").trim().replace(/\s+/g, " "), phone: (d.phone || "").trim(), address: (d.address || "").trim(), renewDay: Math.min(28, Math.max(0, Number(d.renewDay) || 0)), status: d.status || "active", startDate: d.startDate || A.today(), notes: (d.notes || "").trim() };
     const dup = A.dupCustomer(id, clean.name, clean.nameEn); if (dup) throw new Error(dup._by === "en" ? "يوجد زبون بنفس هذا الاسم الإنكليزي مسبقاً" : "يوجد زبون بنفس هذا الاسم مسبقاً");
     if (id) {
       const ref = col("customers").doc(id), old = S.cMap[id] || {};
@@ -381,11 +401,25 @@
     const c = S.cMap[id]; if (!c) return;
     const ps = S.allPayments.filter(p => p.customerId === id), ds = S.allDebts.filter(p => p.customerId === id);
     const refs = [...ps.map(p => col("payments").doc(p.id)), ...ds.map(d => col("debts").doc(d.id)), col("customers").doc(id)];
-    const log = logBase("customer.delete", "customer", id, `حذف الزبون «${c.name}» مع ${ps.length} دفعة و${ds.length} دين`, { customerId: id, customerName: c.name, amount: A.sum(ps, p => p.amount) });
+    const log = logBase("customer.delete", "customer", id, `حذف الزبون «${c.name}» مع ${ps.length} دفعة و${ds.length} دين`, { customerId: id, customerName: c.name, amount: A.sum(ps, p => p.amount), before: `${c.name} • ${ps.length} دفعة • ${ds.length} دين` });
+    const children = { payments: ps.map(p => ({ id: p.id, data: clean(p) })), debts: ds.map(d => ({ id: d.id, data: clean(d) })) };
+    const tr = col("trash").doc(), big = ps.length + ds.length > 900;
     for (let i = 0; i < refs.length; i += 400) {
       const part = refs.slice(i, i + 400);
-      await A.write(b => part.forEach(r => b.delete(r)), i === 0 ? log : null);
+      await A.write(b => { part.forEach(r => b.delete(r)); if (i === 0) b.set(tr, trashDoc("customer", id, `زبون «${c.name}» مع ${ps.length} دفعة و${ds.length} دين`, clean(c), { customerId: id, customerName: c.name, children: big ? { payments: [], debts: [], truncated: true } : children })); }, i === 0 ? log : null);
     }
+  };
+  /** استعادة عنصر من السلة (للمدير) */
+  A.restoreTrash = async t => {
+    const refOf = { payment: "payments", debt: "debts", customer: "customers", expense: "expenses" }[t.type]; if (!refOf) throw new Error("نوع غير معروف");
+    if ((t.type === "payment" || t.type === "debt") && !S.cMap[t.customerId]) throw new Error("الزبون صاحب هذا السجل محذوف — استعد الزبون أولاً");
+    const ops = [[col(refOf).doc(t.origId), t.data]];
+    if (t.type === "customer" && t.children) { (t.children.payments || []).forEach(x => ops.push([col("payments").doc(x.id), x.data])); (t.children.debts || []).forEach(x => ops.push([col("debts").doc(x.id), x.data])); }
+    for (let i = 0; i < ops.length; i += 400) { const part = ops.slice(i, i + 400), last = i + 400 >= ops.length; await A.write(b => { part.forEach(([r, d]) => b.set(r, d)); if (last) b.delete(col("trash").doc(t.id)); }, last ? logBase("trash.restore", t.type, t.origId, `استعادة من السلة: ${t.label}`, { customerId: t.customerId || "", customerName: t.customerName || "" }) : null); }
+    return ops.length;
+  };
+  A.purgeTrash = async (ids, why) => {
+    for (let i = 0; i < ids.length; i += 400) { const part = ids.slice(i, i + 400); await A.write(b => part.forEach(id => b.delete(col("trash").doc(id))), i === 0 ? logBase("trash.purge", "system", "", why || `حذف نهائي من السلة (${ids.length} عنصر)`, {}) : null); }
   };
 
   // ----- الدفعات -----
@@ -417,11 +451,14 @@
       logBase("payment.add", "payment", ids[0] || "", `دفعة مشتركة ${lines.map(l => A.moneyT(l.amount, l.currency)).join(" + ")} من «${c.name}» عن ${A.fmtMonth(d.period)}`, { customerId: c.id, customerName: c.name, amount: lines[0].amount, currency: lines[0].currency }));
     return ids;
   };
+  /* ───── سلة المحذوفات: لا شيء يُحذف نهائياً — يُنقل للسلة ويستعيده المدير ───── */
+  const trashDoc = (type, origId, label, data, x) => ({ type, origId, label, customerId: (x && x.customerId) || "", customerName: (x && x.customerName) || "", data: data || null, children: (x && x.children) || null, year: S.year, deletedBy: S.user.uid, deletedByName: (S.me && S.me.name) || S.user.email, deletedAt: A.FV().serverTimestamp(), tsClient: Date.now() });
+  const clean = o => { const c = { ...o }; delete c.id; delete c._y; return c; };
   A.deletePayment = id => {
     const p = S.allPayments.find(x => x.id === id); if (!p) return;
-    const copy = { ...p }; delete copy.id; delete copy._y;
-    A.write(b => b.delete(col("payments").doc(id)), logBase("payment.delete", "payment", id, `حذف دفعة ${A.moneyT(p.amount, A.curOf(p))} للزبون «${p.customerName}» (${A.fmtDate(p.date)})`, { customerId: p.customerId, customerName: p.customerName, amount: p.amount, currency: A.curOf(p), before: `${A.moneyT(p.amount, A.curOf(p))} • ${A.fmtDate(p.date)} • عن ${A.fmtMonth(p.period)} • سجّلها ${p.byName || "—"}` }));
-    A.toast(`تم حذف الدفعة ${A.moneyT(p.amount, A.curOf(p))}`, { type: "warn", action: { label: "تراجع", fn: () => { A.write(b => b.set(col("payments").doc(id), copy), logBase("payment.add", "payment", id, `استرجاع دفعة ${A.moneyT(p.amount, A.curOf(p))} للزبون «${p.customerName}»`, { customerId: p.customerId, customerName: p.customerName, amount: p.amount, currency: A.curOf(p) })); A.toast("تمت استعادة الدفعة", { type: "ok" }); } }, ms: 9000 });
+    const copy = clean(p), tr = col("trash").doc(), money = A.moneyT(p.amount, A.curOf(p));
+    A.write(b => { b.delete(col("payments").doc(id)); b.set(tr, trashDoc("payment", id, `دفعة ${money} • ${A.fmtDate(p.date)} • عن ${A.fmtMonth(p.period)}`, copy, { customerId: p.customerId, customerName: p.customerName })); }, logBase("payment.delete", "payment", id, `حذف دفعة ${money} للزبون «${p.customerName}» (${A.fmtDate(p.date)})`, { customerId: p.customerId, customerName: p.customerName, amount: p.amount, currency: A.curOf(p), before: `${money} • ${A.fmtDate(p.date)} • عن ${A.fmtMonth(p.period)} • سجّلها ${p.byName || "—"}` }));
+    A.toast(`تم حذف الدفعة ${money}${A.can("admin") ? "" : " — نُقلت لسلة المحذوفات"}`, { type: "warn", action: A.can("admin") ? { label: "تراجع", fn: () => { A.write(b => { b.set(col("payments").doc(id), copy); b.delete(tr); }, logBase("payment.add", "payment", id, `استرجاع دفعة ${money} للزبون «${p.customerName}»`, { customerId: p.customerId, customerName: p.customerName, amount: p.amount, currency: A.curOf(p) })); A.toast("تمت استعادة الدفعة", { type: "ok" }); } } : null, ms: 9000 });
   };
 
   // ----- الديون -----
@@ -449,9 +486,38 @@
       logBase("debt.settle", "debt", id, `تسديد ${A.moneyT(amount, A.curOf(d))} من دين «${d.title}» للزبون «${d.customerName}»${status === "paid" ? " — تم السداد بالكامل" : ""}`, { customerId: d.customerId, customerName: d.customerName, amount, currency: A.curOf(d) }));
   };
   A.deleteDebt = id => {
-    const d = S.allDebts.find(x => x.id === id); if (!d) return; const copy = { ...d }; delete copy._y; delete copy.id;
-    A.write(b => b.delete(col("debts").doc(id)), logBase("debt.delete", "debt", id, `حذف دين «${d.title}» (${A.moneyT(d.amount, A.curOf(d))}) للزبون «${d.customerName}»`, { customerId: d.customerId, customerName: d.customerName, amount: d.amount, currency: A.curOf(d) }));
-    A.toast("تم حذف الدين", { type: "warn", action: { label: "تراجع", fn: () => { A.write(b => b.set(col("debts").doc(id), copy), logBase("debt.add", "debt", id, `استرجاع دين «${d.title}» للزبون «${d.customerName}»`, { customerId: d.customerId, customerName: d.customerName, amount: d.amount, currency: A.curOf(d) })); A.toast("تمت استعادة الدين", { type: "ok" }); } }, ms: 9000 });
+    const d = S.allDebts.find(x => x.id === id); if (!d) return; const copy = clean(d), tr = col("trash").doc(), money = A.moneyT(d.amount, A.curOf(d));
+    A.write(b => { b.delete(col("debts").doc(id)); b.set(tr, trashDoc("debt", id, `دين «${d.title}» ${money}`, copy, { customerId: d.customerId, customerName: d.customerName })); }, logBase("debt.delete", "debt", id, `حذف دين «${d.title}» (${money}) للزبون «${d.customerName}»`, { customerId: d.customerId, customerName: d.customerName, amount: d.amount, currency: A.curOf(d), before: `${d.title} • ${money} • مسدّد ${A.moneyT(d.paid || 0, A.curOf(d))}` }));
+    A.toast("تم حذف الدين" + (A.can("admin") ? "" : " — نُقل لسلة المحذوفات"), { type: "warn", action: A.can("admin") ? { label: "تراجع", fn: () => { A.write(b => { b.set(col("debts").doc(id), copy); b.delete(tr); }, logBase("debt.add", "debt", id, `استرجاع دين «${d.title}» للزبون «${d.customerName}»`, { customerId: d.customerId, customerName: d.customerName, amount: d.amount, currency: A.curOf(d) })); A.toast("تمت استعادة الدين", { type: "ok" }); } } : null, ms: 9000 });
+  };
+  /* ───── المصاريف ───── */
+  A.EXP_CATS = { salary: "رواتب", rent: "إيجار", equipment: "معدات وقطع", power: "كهرباء ومولدة", bandwidth: "سعات واشتراكات إنترنت", maintenance: "صيانة", transport: "مواصلات", other: "أخرى" };
+  A.saveExpense = (id, d) => {
+    const data = { title: d.title.trim(), category: d.category || "other", amount: Number(d.amount), currency: d.currency || A.defCur(), date: d.date, note: (d.note || "").trim() };
+    const money = A.moneyT(data.amount, data.currency);
+    if (id) { A.write(b => b.update(col("expenses").doc(id), { ...data, ...upd() }), logBase("expense.edit", "expense", id, `تعديل مصروف «${data.title}» ${money}`, { amount: data.amount, currency: data.currency })); return id; }
+    const ref = col("expenses").doc();
+    A.write(b => b.set(ref, { ...data, year: S.year, ...stamp() }), logBase("expense.add", "expense", ref.id, `تسجيل مصروف «${data.title}» ${money} (${A.EXP_CATS[data.category] || ""})`, { amount: data.amount, currency: data.currency }));
+    return ref.id;
+  };
+  A.deleteExpense = id => {
+    const e = S.expenses.find(x => x.id === id); if (!e) return; const tr = col("trash").doc(), money = A.moneyT(e.amount, A.curOf(e));
+    A.write(b => { b.delete(col("expenses").doc(id)); b.set(tr, trashDoc("expense", id, `مصروف «${e.title}» ${money}`, clean(e), {})); }, logBase("expense.delete", "expense", id, `حذف مصروف «${e.title}» (${money})`, { amount: e.amount, currency: A.curOf(e) }));
+    A.toast("تم حذف المصروف — نُقل لسلة المحذوفات", { type: "warn" });
+  };
+  /* ───── إغلاق الصندوق اليومي ───── */
+  A.localDay = t => { const d = A.toDate(t); return d ? `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}` : ""; };
+  /** المتوقَّع لموظف في يوم: مجموع دفعاته المسجَّلة ذلك اليوم لكل طريقة وعملة */
+  A.closingExpected = (uid, day) => {
+    const out = { cash: {}, shamcash: {} };
+    S.allPayments.forEach(p => { if (p.by !== uid || A.localDay(p.createdAt) !== day) return; const m = p.method === "shamcash" ? "shamcash" : "cash", c = A.curOf(p); out[m][c] = (out[m][c] || 0) + (Number(p.amount) || 0); });
+    return out;
+  };
+  A.saveClosing = (day, expected, declared, note) => {
+    const diff = {}; ["cash", "shamcash"].forEach(m => { diff[m] = {}; A.CURS.forEach(c => { const dd = (Number((declared[m] || {})[c]) || 0) - (Number((expected[m] || {})[c]) || 0); if (Math.abs(dd) > 0.0001) diff[m][c] = Math.round(dd * 100) / 100; }); });
+    const has = ["cash", "shamcash"].some(m => Object.keys(diff[m]).length), id = S.user.uid + "_" + day;
+    A.write(b => b.set(col("closings").doc(id), { uid: S.user.uid, userName: (S.me && S.me.name) || S.user.email, date: day, expected, declared, diff, hasDiff: has, note: (note || "").trim(), confirmed: false, at: A.FV().serverTimestamp(), atMs: Date.now() }), logBase("closing.submit", "closing", id, `إغلاق صندوق ${A.fmtDate(day)}${has ? " — يوجد فرق" : " — مطابق"}`, {}));
+    return has;
   };
   A.deviceLabel = () => {
     const u = navigator.userAgent, os = /Android/i.test(u) ? "أندرويد" : /iPhone|iPad/i.test(u) ? "آيفون/آيباد" : /Windows/i.test(u) ? "ويندوز" : /Mac/i.test(u) ? "ماك" : /Linux/i.test(u) ? "لينكس" : "جهاز";
@@ -527,6 +593,8 @@
   A.alerts = () => {
     const t = S.totals || {}, out = [];
     if (t.late) out.push({ icon: "clock", cls: "bad", text: `${t.late} زبون متأخر عن الدفع`, href: "#/customers?f=late" });
+    if (t.exp && t.exp.d0) out.push({ icon: "bell", cls: "warn", text: `${t.exp.d0} زبون ينتهي اشتراكهم اليوم`, href: "#/expiring?f=0" });
+    if (t.exp && t.exp.d1) out.push({ icon: "bell", cls: "info", text: `${t.exp.d1} زبون ينتهي اشتراكهم غداً`, href: "#/expiring?f=1" });
     if (t.overdueDebts) out.push({ icon: "alert", cls: "warn", text: `${t.overdueDebts} دين تجاوز موعد استحقاقه`, href: "#/debts?f=overdue" });
     if (A.hasAmt(t.openDebt)) out.push({ icon: "dollar", cls: "info", text: `إجمالي الديون المفتوحة ${A.mmT(t.openDebt)} على ${t.debtors} زبون`, href: "#/debts" });
     return out;

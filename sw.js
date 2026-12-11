@@ -1,6 +1,6 @@
 /* Service Worker — تحميل فوري + عمل الواجهة بدون إنترنت.
    (بيانات Firestore نفسها تُخزَّن محلياً عبر enablePersistence) */
-const VERSION = "v2027.1";
+const VERSION = "v2027.4";
 const SHELL = `shell-${VERSION}`;
 const RUNTIME = `runtime-${VERSION}`;
 const FILES = [

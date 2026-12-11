@@ -67,7 +67,7 @@
   }
 
   /* ───────────── الهيكل ───────────── */
-  const NAV = [["dashboard", "الرئيسية", "home"], ["customers", "الزبائن", "users"], ["debts", "الديون", "box"], ["reports", "التقارير", "chart", false, null, "reports"], ["archive", window.ARCHIVE_LABEL || "جرد 2026", "calendar", false, window.ARCHIVE_URL], ["logs", "السجلات", "activity", false, null, "logs"], ["staff", "مراقبة الموظفين", "eye", true], ["users", "المستخدمون", "shield", "admin"], ["settings", "الإعدادات", "sliders"]];
+  const NAV = [["dashboard", "الرئيسية", "home"], ["customers", "الزبائن", "users"], ["expiring", "المنتهون قريباً", "bell"], ["debts", "الديون", "box"], ["closing", "إغلاق الصندوق", "receipt", false, null, "pay"], ["expenses", "المصاريف", "card", false, null, "expenses"], ["reports", "التقارير", "chart", false, null, "reports"], ["archive", window.ARCHIVE_LABEL || "جرد 2026", "calendar", false, window.ARCHIVE_URL], ["logs", "السجلات", "activity", false, null, "logs"], ["staff", "مراقبة الموظفين", "eye", true], ["trash", "سلة المحذوفات", "trash", true], ["users", "المستخدمون", "shield", "admin"], ["settings", "الإعدادات", "sliders"]];
   function buildShell() {
     const app = $("#app"); if (app.dataset.built) return; app.dataset.built = 1;
     app.innerHTML = `
@@ -96,7 +96,7 @@
   }
   function renderNav() {
     const T = S.totals || {}, admin = A.can("admin");
-    $("#nav").innerHTML = NAV.filter(n => (!n[3] || admin) && (!n[5] || A.can(n[5]))).map(([k, l, i, adm, url]) => url ? `<a href="${esc(url)}" target="_blank" rel="noopener" data-ext="1" title="يفتح موقع الجرد القديم في تبويب جديد">${ic(i)}<span>${l}</span><span style="margin-inline-start:auto;opacity:.6">${ic("ext", "sm")}</span></a>` : `<a href="#/${k}" data-n="${k}">${ic(i)}<span>${l}</span>${k === "customers" && T.late ? `<b class="tag">${T.late}</b>` : ""}${k === "debts" && T.overdueDebts ? `<b class="tag">${T.overdueDebts}</b>` : ""}</a>`).join("") + `<div class="sep"></div><a href="#" id="navOut">${ic("logout")}<span>تسجيل الخروج</span></a>`;
+    $("#nav").innerHTML = NAV.filter(n => (!n[3] || admin) && (!n[5] || A.can(n[5]))).map(([k, l, i, adm, url]) => url ? `<a href="${esc(url)}" target="_blank" rel="noopener" data-ext="1" title="يفتح موقع الجرد القديم في تبويب جديد">${ic(i)}<span>${l}</span><span style="margin-inline-start:auto;opacity:.6">${ic("ext", "sm")}</span></a>` : `<a href="#/${k}" data-n="${k}">${ic(i)}<span>${l}</span>${k === "customers" && T.late ? `<b class="tag">${T.late}</b>` : ""}${k === "debts" && T.overdueDebts ? `<b class="tag">${T.overdueDebts}</b>` : ""}${k === "expiring" && T.exp && (T.exp.d0 + T.exp.d1) ? `<b class="tag" style="background:var(--warn-bg);color:var(--warn)">${T.exp.d0 + T.exp.d1}</b>` : ""}</a>`).join("") + `<div class="sep"></div><a href="#" id="navOut">${ic("logout")}<span>تسجيل الخروج</span></a>`;
     $("#navOut").onclick = e => { e.preventDefault(); logout(); }; markNav();
     const rb = $("#bnav [data-n=\"reports\"]"); if (rb) rb.style.display = A.can("reports") ? "" : "none";
   }
@@ -165,7 +165,7 @@
   function route() {
     if (!S.user || !S.me) return; const raw = location.hash.slice(2), [path, qs] = raw.split("?"), parts = path.split("/"), name = parts[0] || "dashboard";
     const params = Object.fromEntries(new URLSearchParams(qs || "")); params.id = parts[1] ? decodeURIComponent(parts[1]) : undefined;
-    const needP = { reports: "reports", logs: "logs", staff: "admin", users: "admin" }[name]; if (needP && !A.can(needP)) { A.toast("ليست لديك صلاحية لفتح هذه الصفحة", { type: "warn" }); if (location.hash !== "#/dashboard") { location.hash = "#/dashboard"; return; } }
+    const needP = { reports: "reports", logs: "logs", staff: "admin", users: "admin", trash: "admin", expenses: "expenses", closing: "pay" }[name]; if (needP && !A.can(needP)) { A.toast("ليست لديك صلاحية لفتح هذه الصفحة", { type: "warn" }); if (location.hash !== "#/dashboard") { location.hash = "#/dashboard"; return; } }
     const view = A.views[name] || A.views.dashboard; if (A.cur && A.cur.unmount) A.cur.unmount(); A.cur = view;
     A.recompute(); const host = $("#view"); host.innerHTML = ""; view.mount(host, params); if (view.update) view.update();
     $("#pageTitle").textContent = view.title || ""; markNav(); window.scrollTo(0, 0); $("#app").classList.remove("side-open"); closeDD();

@@ -36,6 +36,10 @@ window.COLS = {
   logs:      "activity",
   profiles:  "profiles",
   presence:  "presence",
-  meta:      "meta"
+  meta:      "meta",
+  trash:     "trash",
+  reminders: "reminders",
+  expenses:  "expenses",
+  closings:  "closings"
 };
-window.APP_VERSION = "2027.1";
+window.APP_VERSION = "2027.4";
