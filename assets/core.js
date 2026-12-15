@@ -118,11 +118,11 @@
 
   /* ───────────────────────── الحالة العامة ───────────────────────── */
   const DEFAULT_SETTINGS = {
-    companyName: "Harbnoush Network", companyPhone: "", companyAddress: "", defaultCurrency: "USD", invoicePrefix: "HN", activeYear: "2027", workStart: 7, workEnd: 23, remindTemplate: "مرحباً {name} 🌟\nنذكّرك من {company} بأن اشتراك الإنترنت {when}.\nالمبلغ المعتاد: {amount}\nنشكر لك ثقتك بنا.",
+    companyName: "Harbnoush Network", companyPhone: "", companyAddress: "", defaultCurrency: "USD", invoicePrefix: "HN", activeYear: "2027", workStart: 7, workEnd: 23, winbackTemplate: "مرحباً {name} 🌟\nلاحظنا أنك لم تجدّد اشتراك الإنترنت منذ {months} أشهر، ونفتقدك في {company}!\nيسعدنا عودتك — المبلغ المعتاد {amount} فقط.\nنحن بخدمتك دائماً.", remindTemplate: "مرحباً {name} 🌟\nنذكّرك من {company} بأن اشتراك الإنترنت {when}.\nالمبلغ المعتاد: {amount}\nنشكر لك ثقتك بنا.",
     invoiceFooter: "شكراً لثقتكم بنا.", staffCanDelete: false, dueDay: 10, plans: []
   };
   const S = (A.S = {
-    user: null, me: null, audit: {}, _permSig: "", customers: [], payments: [], debts: [], allCustomers: [], allPayments: [], allDebts: [], expenses: [], reminders: {}, _pay: [], _debt: [], _xPay: {}, _xDebt: {}, _subYear: "", year: "2027", logs: [], profiles: [], presence: {},
+    user: null, me: null, audit: {}, locks: {}, _permSig: "", customers: [], payments: [], debts: [], allCustomers: [], allPayments: [], allDebts: [], expenses: [], reminders: {}, _pay: [], _debt: [], _xPay: {}, _xDebt: {}, _subYear: "", year: "2027", logs: [], profiles: [], presence: {},
     settings: { ...DEFAULT_SETTINGS }, cMap: {}, pMap: {}, agg: {}, ready: {}, notifs: [], logLimit: 400,
     online: navigator.onLine, pending: false, sessionStart: Date.now()
   });
@@ -187,7 +187,7 @@
       // هل النظام جديد؟ أول مستخدم يصبح مديراً
       const boot = await col("meta").doc("bootstrap").get();
       if (!boot.exists) {
-        const b = A.db.batch();
+        const b = A.batch();
         const prof = { name: user.displayName || (user.email || "").split("@")[0], email: user.email, role: "admin", active: true, createdAt: A.FV().serverTimestamp() };
         b.set(ref, prof); b.set(col("meta").doc("bootstrap"), { by: user.uid, at: A.FV().serverTimestamp() });
         await b.commit();
@@ -215,7 +215,8 @@
     const when = a.daysLeft == null ? "يحتاج تجديداً" : a.daysLeft < 0 ? `انتهى بتاريخ ${d}` : a.daysLeft === 0 ? `ينتهي اليوم (${d})` : a.daysLeft === 1 ? `ينتهي غداً (${d})` : `ينتهي بتاريخ ${d}`;
     return tpl.replace(/\{name\}/g, c.name).replace(/\{company\}/g, S.settings.companyName || "").replace(/\{when\}/g, when).replace(/\{date\}/g, d).replace(/\{amount\}/g, a.count ? A.moneyT(a.lastAmt, a.lastCur) : "");
   };
-  A.markReminded = c => { const a = S.agg[c.id] || {}; return A.write(b => b.set(col("reminders").doc(c.id), { customerId: c.id, name: c.name, atMs: Date.now(), at: A.FV().serverTimestamp(), due: a.nextDue || "", by: S.user.uid, byName: (S.me && S.me.name) || "" }), logBase("customer.remind", "customer", c.id, `إرسال تذكير تجديد للزبون «${c.name}» (${A.dueLabel(a)})`, { customerId: c.id, customerName: c.name })); };
+  A.winbackText = c => { const a = S.agg[c.id] || {}, tpl = S.settings.winbackTemplate || DEFAULT_SETTINGS.winbackTemplate; return tpl.replace(/\{name\}/g, c.name).replace(/\{company\}/g, S.settings.companyName || "").replace(/\{months\}/g, String(a.late || 2)).replace(/\{amount\}/g, a.count ? A.moneyT(a.lastAmt, a.lastCur) : "").replace(/\{date\}/g, a.paidUntil ? A.fmtMonth(a.paidUntil) : ""); };
+  A.markReminded = (c, kind) => { const a = S.agg[c.id] || {}; return A.write(b => b.set(col("reminders").doc(c.id), { customerId: c.id, name: c.name, kind: kind || "renew", atMs: Date.now(), at: A.FV().serverTimestamp(), due: a.nextDue || "", by: S.user.uid, byName: (S.me && S.me.name) || "" }), logBase("customer.remind", "customer", c.id, kind === "winback" ? `إرسال رسالة استعادة للزبون المتراجع «${c.name}» (${a.late} أشهر)` : `إرسال تذكير تجديد للزبون «${c.name}» (${A.dueLabel(a)})`, { customerId: c.id, customerName: c.name })); };
   A.activeYear = () => String(S.settings.activeYear || "2027");
   const compute = () => {
     const today = A.today(), cur = A.monthKey(), dueDay = Number(S.settings.dueDay) || 10, dom = new Date().getDate();
@@ -251,14 +252,15 @@
       }
     });
     // ── مواعيد التجديد: متى يستحق الاشتراك القادم لكل زبون فعّال ──
-    const ex = { late: 0, d0: 0, d1: 0, d3: 0, d7: 0 };
+    const ex = { late: 0, d0: 0, d1: 0, d3: 0, d7: 0 }, churn = { m2: 0, m3: 0, m4: 0, all: 0 };
+    S.customers.forEach(c => { const a = S.agg[c.id]; if (c.status === "active" && a.paidUntil && a.late >= 2 && a.pay === "late") { churn.all++; if (a.late === 2) churn.m2++; else if (a.late === 3) churn.m3++; else churn.m4++; } });
     S.allCustomers.forEach(c => { const a = S.agg[c.id]; a.nextDue = ""; a.daysLeft = null; if (c._y !== S.year || c.status !== "active" || !a.paidUntil) return; a.nextDue = A.nextDue(c, a); a.daysLeft = A.daysBetween(today, a.nextDue); const dl = a.daysLeft; if (dl < 0) ex.late++; else { if (dl === 0) ex.d0++; if (dl === 1) ex.d1++; if (dl <= 3) ex.d3++; if (dl <= 7) ex.d7++; } });
     const od = {}; S.debts.forEach(d => { const r = (Number(d.amount) || 0) - (Number(d.paid) || 0); if (r > 0.0001) { const k = A.curOf(d); od[k] = (od[k] || 0) + r; } });
     S.totals = {
       customers: S.customers.length, active: S.customers.filter(c => c.status === "active").length,
       late: S.customers.filter(c => S.agg[c.id].pay === "late").length, due: S.customers.filter(c => S.agg[c.id].pay === "due").length,
       openDebt: od, debtors: S.customers.filter(c => S.agg[c.id].hasDebt).length,
-      exp: ex, overdueDebts: S.debts.filter(d => d.dueDate && d.dueDate < today && (Number(d.amount) - Number(d.paid || 0)) > 0.0001).length
+      exp: ex, churn, overdueDebts: S.debts.filter(d => d.dueDate && d.dueDate < today && (Number(d.amount) - Number(d.paid || 0)) > 0.0001).length
     };
   };
   A.recompute = compute;
@@ -266,13 +268,29 @@
   const sub = (name, q, apply, opts) => {
     let first = true;
     const u = q.onSnapshot(snap => {
-      apply(snap, first); first = false; S.ready[name] = true;
+      apply(snap, first); first = false; S.ready[name] = true; A.usage.read(snap.docChanges ? snap.docChanges().length || (snap.empty ? 0 : 0) : 1);
       S.pending = !!(snap.metadata && snap.metadata.hasPendingWrites); S.fromCache = !!(snap.metadata && snap.metadata.fromCache);
       A.emit("sync"); flush();
     }, err => { console.error("snapshot error", name, err); S.ready[name] = true; if (err && err.code === "permission-denied") A.toast("لا تملك صلاحية قراءة «" + name + "» — راجع قواعد Firestore", { type: "bad" }); flush(); });
     unsubs.push(u); return u;
   };
   const docsOf = snap => snap.docs.map(d => ({ id: d.id, ...d.data() }));
+  /* ───── عدّاد الاستخدام (تقديري): قراءات وكتابات وحذف لكل مستخدم يومياً ───── */
+  const U = { r: 0, w: 0, d: 0, fr: 0, fw: 0, fd: 0 };
+  A.usage = { read: n => { U.r += Number(n) || 0; }, write: n => { U.w += Number(n) || 0; }, del: n => { U.d += Number(n) || 0; }, snap: () => ({ ...U }) };
+  A.batch = () => {
+    const raw = A.db.batch(), b = {
+      set: (r, d, o) => { A.usage.write(1); o ? raw.set(r, d, o) : raw.set(r, d); return b; }, update: (r, d) => { A.usage.write(1); raw.update(r, d); return b; },
+      delete: r => { A.usage.del(1); raw.delete(r); return b; }, commit: () => { A.usage.read(2); return raw.commit(); } // +2 قراءة تقريبية لتقييم القواعد
+    };
+    return b;
+  };
+  A.flushUsage = () => {
+    if (!S.user) return Promise.resolve(); const r = U.r - U.fr, w = U.w - U.fw, d = U.d - U.fd; if (!r && !w && !d) return Promise.resolve();
+    U.fr = U.r; U.fw = U.w; U.fd = U.d; const FV = A.FV(), day = A.today();
+    return col("usage").doc(day + "_" + S.user.uid).set({ date: day, uid: S.user.uid, name: (S.me && S.me.name) || S.user.email, reads: FV.increment(r), writes: FV.increment(w), deletes: FV.increment(d), updatedMs: Date.now() }, { merge: true }).catch(() => { U.fr -= r; U.fw -= w; U.fd -= d; });
+  };
+  A.startUsage = () => { clearInterval(A._usageT); A._usageT = setInterval(A.flushUsage, 300000); document.addEventListener("visibilitychange", () => { if (document.hidden) A.flushUsage(); }); window.addEventListener("pagehide", () => { A.flushUsage(); }); };
 
   A.start = () => {
     S.sessionStart = Date.now(); S.ready = {};
@@ -284,7 +302,8 @@
     if (A.can("logs")) A.subLogs(); else S.ready.logs = true;
     sub("reminders", col("reminders").where("atMs", ">=", Date.now() - 7 * 86400000), s => { S.reminders = {}; s.docs.forEach(d => (S.reminders[d.id] = d.data())); });
     if (A.can("admin")) sub("audit", col("meta").doc("audit"), d => { S.audit = d.exists ? (d.data().reviewed || {}) : {}; });
-    A.startPresence();
+    sub("locks", col("meta").doc("locks"), d => { S.locks = d.exists ? (d.data().months || {}) : {}; });
+    A.startPresence(); A.startUsage();
   };
   /** الدفعات والديون تُحمَّل لسنة العمل فقط (سرعة وتوفير قراءات). باقي السنوات عند الطلب من ملف الزبون */
   A.subYear = () => {
@@ -311,7 +330,7 @@
       for (let i = 0; i < todo.length; i += 20) {
         await Promise.all(todo.slice(i, i + 20).map(async c => {
           const y = c._y, [ps, ds] = await Promise.all([col("payments").where("customerId", "==", c.id).get(), col("debts").where("customerId", "==", c.id).get()]);
-          const b = A.db.batch(); b.update(col("customers").doc(c.id), { year: y });
+          const b = A.batch(); b.update(col("customers").doc(c.id), { year: y });
           ps.docs.forEach(d => { if (!d.data().year) b.update(d.ref, { year: y }); }); ds.docs.forEach(d => { if (!d.data().year) b.update(d.ref, { year: y }); });
           await b.commit();
         }));
@@ -328,7 +347,7 @@
     }, err => { console.error(err); S.ready.logs = true; flush(); });
   };
   const unsubLogs = () => { if (A._unLogs) { A._unLogs(); A._unLogs = null; } };
-  A.stop = () => { unsubs.splice(0).forEach(u => { try { u(); } catch (e) { } }); unsubLogs(); clearInterval(A._pres); S.customers = []; S.payments = []; S.debts = []; S.allCustomers = []; S.allPayments = []; S.allDebts = []; S._pay = []; S._debt = []; S._xPay = {}; S._xDebt = {}; S._subYear = ""; S.logs = []; S.profiles = []; S.ready = {}; S.me = null; };
+  A.stop = () => { A.flushUsage(); unsubs.splice(0).forEach(u => { try { u(); } catch (e) { } }); unsubLogs(); clearInterval(A._pres); clearInterval(A._usageT); S.customers = []; S.payments = []; S.debts = []; S.allCustomers = []; S.allPayments = []; S.allDebts = []; S._pay = []; S._debt = []; S._xPay = {}; S._xDebt = {}; S._subYear = ""; S.logs = []; S.profiles = []; S.ready = {}; S.me = null; };
 
   /* ───────────────────────── الحضور (من متصل الآن) ───────────────────────── */
   A.startPresence = () => {
@@ -346,7 +365,7 @@
   });
   /** ينفّذ مجموعة عمليات + سجل بشكل ذري. لا ننتظر الخادم (سرعة) — نعالج الخطأ فقط */
   A.write = (build, log) => {
-    const b = A.db.batch(); build(b); if (log) b.set(col("logs").doc(), log);
+    const b = A.batch(); build(b); if (log) b.set(col("logs").doc(), log);
     const p = b.commit(); p.catch(e => A.writeError(e)); return p;
   };
   A.writeError = e => {
@@ -424,8 +443,13 @@
 
   // ----- الدفعات -----
   A.receiptNo = () => { const d = new Date(); return `${S.settings.invoicePrefix || "INV"}-${String(d.getFullYear()).slice(2)}${p2(d.getMonth() + 1)}${p2(d.getDate())}-${Math.floor(1000 + Math.random() * 9000)}`; };
+  /** الأشهر المُقفلة: لا يعدّل الموظفون دفعاتها وديونها (المدير يستطيع) */
+  A.isLocked = date => !!S.locks[String(date || "").slice(0, 7)] && !A.can("admin");
+  A.lockMsg = "هذا الشهر مُقفل من المدير — لا يمكن إضافة أو تعديل أو حذف سجلاته";
+  A.setLock = (month, on) => A.write(b => b.set(col("meta").doc("locks"), { months: { [month]: on ? { by: S.user.uid, byName: (S.me && S.me.name) || "", at: Date.now() } : A.FV().delete() } }, { merge: true }), logBase(on ? "month.lock" : "month.unlock", "system", "", `${on ? "إقفال" : "فتح"} شهر ${A.fmtMonth(month)}`, {}));
   A.savePayment = (id, d) => {
     const c = S.cMap[d.customerId]; if (!c) throw new Error("زبون غير موجود");
+    if (A.isLocked(d.date) || (id && A.isLocked((S.allPayments.find(x => x.id === id) || {}).date))) throw new Error(A.lockMsg);
     const data = { customerId: d.customerId, customerName: c.name, amount: Number(d.amount), currency: d.currency || A.defCur(), speed: (d.speed || "").trim(), date: d.date, period: d.period, months: Math.max(1, Math.min(24, Number(d.months) || 1)), method: d.method || "cash", note: (d.note || "").trim() };
     if (id) {
       const old = S.allPayments.find(p => p.id === id) || {};
@@ -441,7 +465,7 @@
   A.groupMembers = p => { const g = A.groupOf(p); return S.allPayments.filter(x => A.groupOf(x) === g).sort((a, b) => A.CURS.indexOf(A.curOf(a)) - A.CURS.indexOf(A.curOf(b))); };
   /** دفعة واحدة بعدة عملات: مستند لكل عملة (لتبقى كل المجاميع صحيحة) بإيصال ومجموعة واحدة وسجل واحد */
   A.savePaymentSplit = (d, lines) => {
-    const c = S.cMap[d.customerId]; if (!c) throw new Error("زبون غير موجود");
+    const c = S.cMap[d.customerId]; if (!c) throw new Error("زبون غير موجود"); if (A.isLocked(d.date)) throw new Error(A.lockMsg);
     const seen = new Set(); lines = lines.map(l => ({ amount: Number(l.amount), currency: l.currency })).filter(l => l.amount > 0);
     if (lines.length < 2) throw new Error("أضف مبلغين بعملتين مختلفتين");
     lines.forEach(l => { if (seen.has(l.currency)) throw new Error("العملة " + A.CUR[l.currency].name + " مكررة في نفس الدفعة — اجمع المبلغين في سطر واحد"); seen.add(l.currency); });
@@ -455,7 +479,7 @@
   const trashDoc = (type, origId, label, data, x) => ({ type, origId, label, customerId: (x && x.customerId) || "", customerName: (x && x.customerName) || "", data: data || null, children: (x && x.children) || null, year: S.year, deletedBy: S.user.uid, deletedByName: (S.me && S.me.name) || S.user.email, deletedAt: A.FV().serverTimestamp(), tsClient: Date.now() });
   const clean = o => { const c = { ...o }; delete c.id; delete c._y; return c; };
   A.deletePayment = id => {
-    const p = S.allPayments.find(x => x.id === id); if (!p) return;
+    const p = S.allPayments.find(x => x.id === id); if (!p) return; if (A.isLocked(p.date)) return A.toast(A.lockMsg, { type: "warn" });
     const copy = clean(p), tr = col("trash").doc(), money = A.moneyT(p.amount, A.curOf(p));
     A.write(b => { b.delete(col("payments").doc(id)); b.set(tr, trashDoc("payment", id, `دفعة ${money} • ${A.fmtDate(p.date)} • عن ${A.fmtMonth(p.period)}`, copy, { customerId: p.customerId, customerName: p.customerName })); }, logBase("payment.delete", "payment", id, `حذف دفعة ${money} للزبون «${p.customerName}» (${A.fmtDate(p.date)})`, { customerId: p.customerId, customerName: p.customerName, amount: p.amount, currency: A.curOf(p), before: `${money} • ${A.fmtDate(p.date)} • عن ${A.fmtMonth(p.period)} • سجّلها ${p.byName || "—"}` }));
     A.toast(`تم حذف الدفعة ${money}${A.can("admin") ? "" : " — نُقلت لسلة المحذوفات"}`, { type: "warn", action: A.can("admin") ? { label: "تراجع", fn: () => { A.write(b => { b.set(col("payments").doc(id), copy); b.delete(tr); }, logBase("payment.add", "payment", id, `استرجاع دفعة ${money} للزبون «${p.customerName}»`, { customerId: p.customerId, customerName: p.customerName, amount: p.amount, currency: A.curOf(p) })); A.toast("تمت استعادة الدفعة", { type: "ok" }); } } : null, ms: 9000 });
@@ -464,7 +488,7 @@
   // ----- الديون -----
   A.CATS = { cable: "كبل", equipment: "قطع / معدات", router: "راوتر / جهاز", service: "خدمة / تركيب", cut: "قطع انترنت", other: "أخرى" };
   A.saveDebt = (id, d) => {
-    const c = S.cMap[d.customerId]; if (!c) throw new Error("زبون غير موجود");
+    const c = S.cMap[d.customerId]; if (!c) throw new Error("زبون غير موجود"); if (A.isLocked(d.date)) throw new Error(A.lockMsg);
     const amount = Number(d.amount);
     if (id) {
       const old = S.allDebts.find(x => x.id === id) || {};
@@ -486,7 +510,7 @@
       logBase("debt.settle", "debt", id, `تسديد ${A.moneyT(amount, A.curOf(d))} من دين «${d.title}» للزبون «${d.customerName}»${status === "paid" ? " — تم السداد بالكامل" : ""}`, { customerId: d.customerId, customerName: d.customerName, amount, currency: A.curOf(d) }));
   };
   A.deleteDebt = id => {
-    const d = S.allDebts.find(x => x.id === id); if (!d) return; const copy = clean(d), tr = col("trash").doc(), money = A.moneyT(d.amount, A.curOf(d));
+    const d = S.allDebts.find(x => x.id === id); if (!d) return; if (A.isLocked(d.date)) return A.toast(A.lockMsg, { type: "warn" }); const copy = clean(d), tr = col("trash").doc(), money = A.moneyT(d.amount, A.curOf(d));
     A.write(b => { b.delete(col("debts").doc(id)); b.set(tr, trashDoc("debt", id, `دين «${d.title}» ${money}`, copy, { customerId: d.customerId, customerName: d.customerName })); }, logBase("debt.delete", "debt", id, `حذف دين «${d.title}» (${money}) للزبون «${d.customerName}»`, { customerId: d.customerId, customerName: d.customerName, amount: d.amount, currency: A.curOf(d), before: `${d.title} • ${money} • مسدّد ${A.moneyT(d.paid || 0, A.curOf(d))}` }));
     A.toast("تم حذف الدين" + (A.can("admin") ? "" : " — نُقل لسلة المحذوفات"), { type: "warn", action: A.can("admin") ? { label: "تراجع", fn: () => { A.write(b => { b.set(col("debts").doc(id), copy); b.delete(tr); }, logBase("debt.add", "debt", id, `استرجاع دين «${d.title}» للزبون «${d.customerName}»`, { customerId: d.customerId, customerName: d.customerName, amount: d.amount, currency: A.curOf(d) })); A.toast("تمت استعادة الدين", { type: "ok" }); } } : null, ms: 9000 });
   };
@@ -518,6 +542,70 @@
     const has = ["cash", "shamcash"].some(m => Object.keys(diff[m]).length), id = S.user.uid + "_" + day;
     A.write(b => b.set(col("closings").doc(id), { uid: S.user.uid, userName: (S.me && S.me.name) || S.user.email, date: day, expected, declared, diff, hasDiff: has, note: (note || "").trim(), confirmed: false, at: A.FV().serverTimestamp(), atMs: Date.now() }), logBase("closing.submit", "closing", id, `إغلاق صندوق ${A.fmtDate(day)}${has ? " — يوجد فرق" : " — مطابق"}`, {}));
     return has;
+  };
+  /* ───── مركز البيانات: عدّ وتقدير وتصدير ودمج وتنظيف ───── */
+  const OPS = { "==": "EQUAL", "<": "LESS_THAN", "<=": "LESS_THAN_OR_EQUAL", ">": "GREATER_THAN", ">=": "GREATER_THAN_OR_EQUAL" };
+  const fval = v => typeof v === "number" ? (Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v }) : typeof v === "boolean" ? { booleanValue: v } : { stringValue: String(v) };
+  /** عدد وثائق مجموعة (مع شروط اختيارية) بالتجميع على الخادم — تكلفته قراءة واحدة تقريباً لكل 1000 وثيقة */
+  A.countDocs = async (coll, filters) => {
+    filters = filters || [];
+    if (window.IS_DEMO) { let q = col(coll); filters.forEach(f => (q = q.where(f[0], f[1], f[2]))); return (await q.get()).size; }
+    const tok = await A.auth.currentUser.getIdToken(), pid = window.FIREBASE_CONFIG.projectId, fl = f => ({ fieldFilter: { field: { fieldPath: f[0] }, op: OPS[f[1]], value: fval(f[2]) } });
+    const sq = { from: [{ collectionId: COLS[coll] || coll }] }; if (filters.length) sq.where = filters.length === 1 ? fl(filters[0]) : { compositeFilter: { op: "AND", filters: filters.map(fl) } };
+    const r = await fetch(`https://firestore.googleapis.com/v1/projects/${pid}/databases/(default)/documents:runAggregationQuery`, { method: "POST", headers: { Authorization: "Bearer " + tok, "Content-Type": "application/json" }, body: JSON.stringify({ structuredAggregationQuery: { structuredQuery: sq, aggregations: [{ alias: "c", count: {} }] } }) });
+    const j = await r.json(); if (!r.ok) throw new Error((j.error && j.error.message) || "تعذّر العدّ"); A.usage.read(1);
+    const row = Array.isArray(j) ? j[0] : j; return Number(row && row.result && row.result.aggregateFields && row.result.aggregateFields.c && row.result.aggregateFields.c.integerValue || 0);
+  };
+  const enc = x => new TextEncoder().encode(String(x)).length;
+  const vsz = v => v == null ? 1 : typeof v === "string" ? enc(v) + 1 : typeof v === "boolean" ? 1 : (typeof v === "number" || (v && (v.toDate || v.seconds !== undefined || v.ms !== undefined))) ? 8 : Array.isArray(v) ? v.reduce((t, x) => t + vsz(x), 0) : typeof v === "object" ? Object.entries(v).reduce((t, [k, x]) => t + enc(k) + 1 + vsz(x), 0) : 8;
+  /** تقدير حجم وثيقة في Firestore: الاسم + الحقول + 32 بايت + مداخل الفهارس التلقائية (تصاعدي وتنازلي لكل حقل) */
+  A.estimateDocBytes = (coll, id, data) => {
+    const name = enc(coll) + 1 + enc(id) + 1 + 16; let body = 0, idx = 0;
+    const walk = (o, pre) => Object.entries(o || {}).forEach(([k, v]) => { const path = pre + k; if (v && typeof v === "object" && !Array.isArray(v) && !v.toDate && v.seconds === undefined && v.ms === undefined) { walk(v, path + "."); return; } body += enc(k) + 1 + vsz(v); idx += 2 * (name + enc(path) + 1 + Math.min(vsz(v), 1500) + 32); });
+    walk(data, ""); return name + body + 32 + idx;
+  };
+  A.jsonSafe = o => JSON.parse(JSON.stringify(o, (k, v) => (v && v.toDate ? v.toDate().toISOString() : v)));
+  /** يجلب كل وثائق مجموعة (للتصدير). يستهلك قراءات بعدد الوثائق */
+  A.fetchAll = async (coll, onProgress) => {
+    if (window.IS_DEMO) { const s = await col(coll).get(); return s.docs.map(d => ({ id: d.id, ...d.data() })); }
+    const out = []; let last = null;
+    for (;;) {
+      let q = col(coll).orderBy(firebase.firestore.FieldPath.documentId()).limit(1000); if (last) q = q.startAfter(last);
+      const s = await q.get(); A.usage.read(s.size); s.docs.forEach(d => out.push({ id: d.id, ...d.data() })); if (onProgress) onProgress(out.length);
+      if (s.size < 1000) break; last = s.docs[s.docs.length - 1];
+    }
+    return out;
+  };
+  /** دمج زبائن مكررين: تُنقل دفعاتهم وديونهم (كل السنوات) للأساسي، وتُنقل نسخهم لسلة المحذوفات */
+  A.mergeCustomers = async (primaryId, dupIds) => {
+    const p = S.cMap[primaryId]; if (!p) throw new Error("الزبون الأساسي غير موجود"); dupIds = dupIds.filter(id => id !== primaryId && S.cMap[id]);
+    const ops = [], fill = {};
+    for (const id of dupIds) {
+      const [ps, ds] = await Promise.all([col("payments").where("customerId", "==", id).get(), col("debts").where("customerId", "==", id).get()]); A.usage.read(ps.size + ds.size);
+      ps.docs.forEach(d => ops.push(["u", d.ref, { customerId: primaryId, customerName: p.name }])); ds.docs.forEach(d => ops.push(["u", d.ref, { customerId: primaryId, customerName: p.name }]));
+      const dc = S.cMap[id]; ["phone", "nameEn", "address"].forEach(k => { if (!p[k] && !fill[k] && dc[k]) fill[k] = dc[k]; }); if (dc.notes && !String(p.notes || "").includes(dc.notes)) fill.notes = [fill.notes || p.notes, dc.notes].filter(Boolean).join(" • ");
+      ops.push(["t", col("customers").doc(id), clean(dc), id]);
+    }
+    if (Object.keys(fill).length) ops.push(["u", col("customers").doc(primaryId), fill]);
+    for (let i = 0; i < ops.length; i += 380) {
+      const part = ops.slice(i, i + 380), last = i + 380 >= ops.length;
+      await A.write(b => part.forEach(o => { if (o[0] === "u") b.update(o[1], o[2]); else { b.delete(o[1]); b.set(col("trash").doc(), trashDoc("customer", o[3], `زبون مكرر «${o[2].name}» (دُمج في «${p.name}»)`, o[2], { customerId: o[3], customerName: o[2].name })); } }), last ? logBase("customer.merge", "customer", primaryId, `دمج ${dupIds.length} زبون مكرر في «${p.name}»`, { customerId: primaryId, customerName: p.name }) : null);
+    }
+    return dupIds.length;
+  };
+  /** تفريغ سجل النشاط الأقدم من تاريخ، مع ملخص شهري اختياري لكل موظف */
+  A.purgeLogs = async ({ cutoffMs, summary, onProgress }) => {
+    let total = 0; const sums = {}, kind = a => (/^payment\.add/.test(a) ? "pay" : /^payment\.edit/.test(a) ? "payEdit" : /^payment\.delete/.test(a) ? "payDel" : /^debt\./.test(a) ? "debt" : /^customer\./.test(a) ? "cust" : /^auth\.login/.test(a) ? "login" : "other");
+    for (;;) {
+      const s = await col("logs").where("tsClient", "<", cutoffMs).orderBy("tsClient").limit(400).get(); A.usage.read(s.size); if (s.empty) break;
+      if (summary) s.docs.forEach(d => { const l = d.data(), m = A.localDay(l.tsClient || 0).slice(0, 7), u = ((sums[m] = sums[m] || {})[l.uid] = sums[m][l.uid] || { name: l.userName || "", total: 0, pay: 0, payEdit: 0, payDel: 0, debt: 0, cust: 0, login: 0, other: 0, collected: {} }); u.total++; u[kind(l.action || "")]++; if (l.action === "payment.add" && l.amount) { const c = l.currency || A.defCur(); u.collected[c] = (u.collected[c] || 0) + Number(l.amount); } });
+      const b = A.batch(); s.docs.forEach(d => b.delete(d.ref)); await b.commit(); total += s.size; if (onProgress) onProgress(total); if (s.size < 400) break;
+    }
+    if (summary && total) {
+      const FV = A.FV(); for (const [m, users] of Object.entries(sums)) { const u = {}; Object.entries(users).forEach(([uid, x]) => { u[uid] = { name: x.name, total: FV.increment(x.total), pay: FV.increment(x.pay), payEdit: FV.increment(x.payEdit), payDel: FV.increment(x.payDel), debt: FV.increment(x.debt), cust: FV.increment(x.cust), login: FV.increment(x.login), other: FV.increment(x.other), collected: Object.fromEntries(Object.entries(x.collected).map(([c, v]) => [c, FV.increment(v)])) }; }); await col("logSummaries").doc(m).set({ month: m, users: u, updatedMs: Date.now() }, { merge: true }); }
+    }
+    await A.logSimple("logs.purge", "system", `تفريغ سجل النشاط الأقدم من ${A.fmtDate(A.localDay(cutoffMs))}: حُذف ${total} سجل${summary ? " (مع حفظ ملخص شهري)" : ""}`, {});
+    return total;
   };
   A.deviceLabel = () => {
     const u = navigator.userAgent, os = /Android/i.test(u) ? "أندرويد" : /iPhone|iPad/i.test(u) ? "آيفون/آيباد" : /Windows/i.test(u) ? "ويندوز" : /Mac/i.test(u) ? "ماك" : /Linux/i.test(u) ? "لينكس" : "جهاز";
@@ -595,6 +683,7 @@
     if (t.late) out.push({ icon: "clock", cls: "bad", text: `${t.late} زبون متأخر عن الدفع`, href: "#/customers?f=late" });
     if (t.exp && t.exp.d0) out.push({ icon: "bell", cls: "warn", text: `${t.exp.d0} زبون ينتهي اشتراكهم اليوم`, href: "#/expiring?f=0" });
     if (t.exp && t.exp.d1) out.push({ icon: "bell", cls: "info", text: `${t.exp.d1} زبون ينتهي اشتراكهم غداً`, href: "#/expiring?f=1" });
+    if (t.churn && t.churn.all) out.push({ icon: "trend", cls: "bad", text: `${t.churn.all} زبون متراجع (توقفوا عن الدفع شهرين أو أكثر)`, href: "#/churn" });
     if (t.overdueDebts) out.push({ icon: "alert", cls: "warn", text: `${t.overdueDebts} دين تجاوز موعد استحقاقه`, href: "#/debts?f=overdue" });
     if (A.hasAmt(t.openDebt)) out.push({ icon: "dollar", cls: "info", text: `إجمالي الديون المفتوحة ${A.mmT(t.openDebt)} على ${t.debtors} زبون`, href: "#/debts" });
     return out;

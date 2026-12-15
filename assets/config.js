@@ -40,6 +40,8 @@ window.COLS = {
   trash:     "trash",
   reminders: "reminders",
   expenses:  "expenses",
-  closings:  "closings"
+  closings:  "closings",
+  usage:     "usage",
+  logSummaries: "logSummaries"
 };
-window.APP_VERSION = "2027.4";
+window.APP_VERSION = "2027.5";

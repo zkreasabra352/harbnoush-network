@@ -221,7 +221,7 @@
     },
     save() {
       if (!A.can("admin")) return; this.readPlans(); const root = $("#sRoot", this.el), g = n => ($(`[name=${n}]`, root) || {}).value;
-      const data = { companyName: g("companyName").trim() || "Harbnoush Network", companyPhone: g("companyPhone").trim(), companyAddress: g("companyAddress").trim(), defaultCurrency: g("defaultCurrency") || "USD", activeYear: g("activeYear") || "2027", workStart: Math.min(23, Math.max(0, Number(g("workStart")))), workEnd: Math.min(24, Math.max(1, Number(g("workEnd")) || 23)), invoicePrefix: (g("invoicePrefix").trim() || "INV").toUpperCase(), invoiceFooter: g("invoiceFooter").trim(), remindTemplate: g("remindTemplate").trim(), dueDay: Math.min(28, Math.max(1, Number(g("dueDay")) || 10)), staffCanDelete: $("[name=staffCanDelete]", root).checked, plans: this.plans.filter(p => p.name) };
+      const data = { companyName: g("companyName").trim() || "Harbnoush Network", companyPhone: g("companyPhone").trim(), companyAddress: g("companyAddress").trim(), defaultCurrency: g("defaultCurrency") || "USD", activeYear: g("activeYear") || "2027", workStart: Math.min(23, Math.max(0, Number(g("workStart")))), workEnd: Math.min(24, Math.max(1, Number(g("workEnd")) || 23)), invoicePrefix: (g("invoicePrefix").trim() || "INV").toUpperCase(), invoiceFooter: g("invoiceFooter").trim(), remindTemplate: g("remindTemplate").trim(), winbackTemplate: g("winbackTemplate").trim(), dueDay: Math.min(28, Math.max(1, Number(g("dueDay")) || 10)), staffCanDelete: $("[name=staffCanDelete]", root).checked, plans: this.plans.filter(p => p.name) };
       A.write(w => w.set(A.col("meta").doc("settings"), data, { merge: true }), { action: "settings.edit", entity: "system", entityId: "settings", summary: "تحديث إعدادات النظام", customerId: "", customerName: "", uid: S.user.uid, userName: S.me.name, userEmail: S.user.email, ts: A.FV().serverTimestamp(), tsClient: Date.now() });
       A.toast("تم حفظ الإعدادات", { type: "ok", title: "✔ تم الحفظ" });
     },
@@ -249,6 +249,7 @@
             <div class="grid2"><div class="field"><label>هاتف الشركة</label><input class="input" name="companyPhone" dir="ltr" value="${esc(s.companyPhone)}" ${dis}></div><div class="field"><label>بادئة رقم الفاتورة</label><input class="input" name="invoicePrefix" dir="ltr" maxlength="6" value="${esc(s.invoicePrefix)}" ${dis}></div></div>
             <div class="field"><label>العنوان</label><input class="input" name="companyAddress" value="${esc(s.companyAddress)}" ${dis}></div>
             <div class="field"><label>نص رسالة تذكير التجديد (واتساب)</label><textarea class="textarea" name="remindTemplate" rows="4" ${dis}>${esc(s.remindTemplate || "")}</textarea><div class="hint">المتغيّرات: {name} اسم الزبون • {company} اسم الشركة • {when} «ينتهي غداً (التاريخ)» • {date} • {amount} المبلغ المعتاد</div></div>
+            <div class="field"><label>نص رسالة استعادة المتراجعين (واتساب)</label><textarea class="textarea" name="winbackTemplate" rows="4" ${dis}>${esc(s.winbackTemplate || "")}</textarea><div class="hint">المتغيّرات: {name} • {company} • {months} عدد أشهر التوقف • {amount} المبلغ المعتاد • {date} آخر شهر مدفوع</div></div>
             <div class="field"><label>ملاحظة أسفل الفاتورة</label><textarea class="textarea" name="invoiceFooter" rows="2" ${dis}>${esc(s.invoiceFooter)}</textarea></div></div>
           <div class="card"><div class="card-head"><h3>العملات والاستحقاق</h3></div><div class="grid2"><div class="field"><label>العملة الافتراضية</label>${admin ? A.curSelect("defaultCurrency", s.defaultCurrency || "USD") : `<input class="input" disabled value="${esc((A.CUR[s.defaultCurrency] || {}).name || "")}">`}</div><div class="field"><label>سنة العمل الحالية</label>${admin ? `<select class="select" name="activeYear">${[2026, 2027, 2028, 2029].map(y => `<option value="${y}" ${String(s.activeYear || "2027") === String(y) ? "selected" : ""}>${y}</option>`).join("")}</select>` : `<input class="input" disabled value="${esc(s.activeYear || "2027")}">`}<div class="hint">الزبائن والدفعات والديون واللوحة والتقارير تعرض هذه السنة فقط. باقي السنوات في «الجرد».</div></div><div class="field"><label>ساعات العمل (لتنبيه النشاط خارج الدوام)</label><div class="row"><input class="input" name="workStart" type="number" min="0" max="23" dir="ltr" value="${esc(s.workStart ?? 7)}" ${dis} style="max-width:90px"><span class="muted">إلى</span><input class="input" name="workEnd" type="number" min="1" max="24" dir="ltr" value="${esc(s.workEnd ?? 23)}" ${dis} style="max-width:90px"></div></div><div class="field"><label>يوم الاستحقاق من كل شهر</label><input class="input" name="dueDay" type="number" min="1" max="28" dir="ltr" value="${esc(s.dueDay)}" ${dis}></div></div><p class="faint" style="font-size:12.5px">العملات المعتمدة: دولار ($)، ليرة تركية (₺)، ليرة سورية (ل.س). تُسجَّل العملة مع كل دفعة وكل دين، وتُحسب مجاميع كل عملة على حدة دون تحويل.<br>الزبون الذي لم يدفع بعد «يوم الاستحقاق» يُعدّ متأخراً، وقبله «مستحقاً».</p></div>
           <div class="card"><div class="card-head"><h3>الباقات الجاهزة</h3>${admin ? `<div class="row"><button class="btn sm btn-soft" data-a="addplan">${ic("plus", "sm")} باقة</button><button class="btn sm btn-primary" data-a="saveplans">${ic("check", "sm")} حفظ الباقات</button></div>` : ""}</div>${this.plans.length ? this.plans.map((p, i) => `<div class="row" data-plan style="gap:8px;margin-bottom:10px;flex-wrap:wrap"><input class="input" name="pn" placeholder="اسم الباقة" value="${esc(p.name)}" style="flex:1;min-width:110px" ${dis}><input class="input" name="ps" placeholder="السرعة" dir="ltr" value="${esc(p.speed)}" style="max-width:100px" ${dis}><input class="input" name="pp" type="number" step="any" placeholder="السعر" dir="ltr" value="${esc(p.price)}" style="max-width:96px" ${dis}><select class="select" name="pc" style="width:auto;min-width:92px" ${dis}>${A.CURS.map(c => `<option value="${c}" ${(p.currency || s.defaultCurrency || "USD") === c ? "selected" : ""}>${A.CUR[c].sym}</option>`).join("")}</select>${admin ? `<button class="icon-btn danger" data-a="delplan" data-i="${i}">${ic("x")}</button>` : ""}</div>`).join("") : '<p class="muted" style="font-size:14px">أضف باقاتك ليتم تعبئة السرعة والسعر والعملة تلقائياً عند تسجيل الدفعات. بعد التعديل اضغط «حفظ الباقات».</p>'}</div>
@@ -297,7 +298,7 @@
       g("liSave").onclick = async ev => {
         ev.currentTarget.disabled = true; const me = { by: S.user.uid, byName: S.me.name }, chosen = list.filter(c => sel.has(c.id) && !c.exists);
         try {
-          for (let i = 0; i < chosen.length; i += 400) { msg(`جارٍ الحفظ... ${Math.min(i + 400, chosen.length)} / ${chosen.length}`); const b = A.db.batch(); chosen.slice(i, i + 400).forEach(c => b.set(A.col("customers").doc(c.id), { name: c.name, nameEn: c.nameEn, phone: "", address: "", status: "active", startDate: Y + "-01-01", notes: c.notes, year: Y, fromOldSite: true, oldId: c.oldId, ...me, createdAt: A.FV().serverTimestamp() })); await b.commit(); }
+          for (let i = 0; i < chosen.length; i += 400) { msg(`جارٍ الحفظ... ${Math.min(i + 400, chosen.length)} / ${chosen.length}`); const b = A.batch(); chosen.slice(i, i + 400).forEach(c => b.set(A.col("customers").doc(c.id), { name: c.name, nameEn: c.nameEn, phone: "", address: "", status: "active", startDate: Y + "-01-01", notes: c.notes, year: Y, fromOldSite: true, oldId: c.oldId, ...me, createdAt: A.FV().serverTimestamp() })); await b.commit(); }
           A.logSimple("import", "system", `استيراد ${chosen.length} زبون (أسماء فقط) من النظام القديم إلى سنة ${Y}`);
           m.close(); A.toast(`تم استيراد ${chosen.length} زبون إلى ${Y}`, { type: "ok", title: "✔ اكتمل", ms: 7000 }); A.go("#/customers");
         } catch (e) { msg(`<span class="bad">فشل الحفظ: ${esc(e.message || e.code)}</span>`); ev.currentTarget.disabled = false; }
@@ -356,7 +357,7 @@
     go.onclick = async () => {
       go.disabled = true; const refs = [...I.P.values(), ...I.D.values(), ...I.cs.map(c => A.col("customers").doc(c.id))];
       try {
-        for (let i = 0; i < refs.length; i += 400) { $("#pgMsg", m.el).textContent = `جارٍ الحذف... ${Math.min(i + 400, refs.length)} / ${refs.length}`; const b = A.db.batch(); refs.slice(i, i + 400).forEach(r => b.delete(r)); await b.commit(); }
+        for (let i = 0; i < refs.length; i += 400) { $("#pgMsg", m.el).textContent = `جارٍ الحذف... ${Math.min(i + 400, refs.length)} / ${refs.length}`; const b = A.batch(); refs.slice(i, i + 400).forEach(r => b.delete(r)); await b.commit(); }
         A.logSimple("customer.delete", "system", `حذف جرد 2026 المستورد من الموقع الجديد: ${I.cs.length} زبون، ${I.P.size} دفعة، ${I.D.size} دين`);
         m.close(); A.toast("تم حذف جرد 2026 من الموقع الجديد", { type: "ok", title: "✔ تم" });
       } catch (e) { go.disabled = false; $("#pgMsg", m.el).innerHTML = `<span class="bad">فشل الحذف: ${esc(e.message || e.code)}</span>`; }
@@ -617,6 +618,219 @@
           <div class="field" style="margin-top:14px"><label>ملاحظة (اختياري — اشرح أي فرق)</label><input class="input" id="clNote" value="${esc((m && m.note) || "")}" ${locked ? "disabled" : ""}></div>
           ${locked ? "" : `<button class="btn btn-primary" data-save="1">${ic("check")} ${m ? "تحديث الإغلاق" : "إغلاق الصندوق وتسليم الحصيلة"}</button>`}</div>`;
       this.live();
+    }
+  };
+
+
+  /* ═════════════════ المتراجعون (توقفوا عن الدفع شهرين أو أكثر) ═════════════════ */
+  H.waQueue = (list, textOf, kind, title) => {
+    if (!list.length) return A.toast("لا يوجد زبائن بهواتف لم يُراسَلوا في هذه القائمة", { type: "info" });
+    let i = 0; const m = A.modal({ title: title || "رسائل متسلسلة", body: '<div id="qBody"></div>', footer: `<button class="btn btn-soft" data-x2>إنهاء</button><button class="btn btn-ghost" id="qSkip">تخطّي</button><button class="btn btn-ok" id="qSend">${ic("chat")} فتح واتساب وتسجيل الرسالة</button>`, sticky: true });
+    const draw = () => { if (i >= list.length) { m.close(); return A.toast("انتهت القائمة ✔", { type: "ok" }); } const c = list[i], a = S.agg[c.id]; $("#qBody", m.el).innerHTML = `<div class="row between" style="margin-bottom:10px"><b>${i + 1} / ${list.length}</b><span class="badge bad">متأخر ${a.late} أشهر</span></div><div class="row" style="gap:12px;margin-bottom:12px">${A.avatar(c.name)}<div><b>${esc(c.name)}</b><div class="muted num" dir="ltr" style="text-align:start">${esc(c.phone)}</div></div></div><div class="field"><label>نص الرسالة (يمكن تعديله)</label><textarea class="textarea" id="qText" rows="6">${esc(textOf(c))}</textarea></div>`; };
+    $("[data-x2]", m.el).onclick = m.close; $("#qSkip", m.el).onclick = () => { i++; draw(); };
+    $("#qSend", m.el).onclick = () => { const c = list[i]; window.open(A.waLink(c.phone, $("#qText", m.el).value), "_blank", "noopener"); if (A.can("write")) A.markReminded(c, kind); i++; draw(); }; draw();
+  };
+  V.churn = {
+    title: "المتراجعون", f: "all", q: "",
+    mount(el, params) {
+      this.el = el; if (params && params.f !== undefined) this.f = String(params.f);
+      el.innerHTML = `<div class="page"><div class="page-head"><div><h1>المتراجعون</h1><p>زبائن توقفوا عن الدفع شهرين أو أكثر — استعدهم برسالة جاهزة قبل أن يضيعوا</p></div><div class="row wrap"><button class="btn btn-primary" data-a="queue">${ic("chat")} رسائل استعادة متسلسلة</button></div></div><div id="chK" class="kpis"></div>
+        <div class="toolbar"><div class="input-wrap">${ic("search")}<input class="input" id="chQ" placeholder="ابحث باسم الزبون أو هاتفه..." value="${esc(this.q)}"></div></div><div class="chips" id="chC" style="margin-bottom:16px"></div><div class="card flush" id="chL">${H.skeleton(4)}</div></div>`;
+      const q = $("#chQ", el); q.oninput = A.debounce(() => { this.q = q.value; this.update(); }, 120);
+      el.onclick = async e => {
+        const b = e.target.closest("[data-chip],[data-a],[data-wa],[data-pay],[data-stop]"); if (!b) return;
+        if (b.dataset.chip !== undefined) { this.f = b.dataset.chip; return this.update(); }
+        if (b.dataset.wa) { const c = S.cMap[b.dataset.wa]; if (!c.phone) return A.toast("لا يوجد رقم هاتف لهذا الزبون", { type: "warn" }); window.open(A.waLink(c.phone, A.winbackText(c)), "_blank", "noopener"); if (A.can("write")) A.markReminded(c, "winback"); return; }
+        if (b.dataset.pay) return A.need("pay") && H.paymentForm({ customerId: b.dataset.pay });
+        if (b.dataset.stop) { if (!A.need("cust")) return; const c = S.cMap[b.dataset.stop]; if (await A.confirm({ title: "إيقاف الاشتراك", icon: "alert", danger: false, text: `هل تريد تحويل «<b>${esc(c.name)}</b>» إلى <b>موقوف</b>؟ يخرج من قوائم المتأخرين والمتراجعين، ويمكنك إعادته فعّالاً من ملفه.`, ok: "إيقاف" })) { A.saveCustomer(c.id, { ...c, status: "suspended" }); A.toast("تم إيقاف اشتراك " + c.name, { type: "ok" }); } return; }
+        if (b.dataset.a === "queue") return H.waQueue(this.rows().filter(c => c.phone && !this.sent(c)), A.winbackText, "winback", "رسائل استعادة المتراجعين");
+      };
+    },
+    sent(c) { const r = S.reminders[c.id]; return r && r.kind === "winback" ? r : null; },
+    rows() {
+      const q = this.q.trim().toLowerCase(), f = this.f;
+      return S.customers.filter(c => { const a = S.agg[c.id]; if (!(c.status === "active" && a.paidUntil && a.late >= 2 && a.pay === "late")) return false; if (q && ![c.name, c.nameEn, c.phone].join(" ").toLowerCase().includes(q)) return false; return f === "all" || (f === "2" && a.late === 2) || (f === "3" && a.late === 3) || (f === "4" && a.late >= 4); })
+        .sort((x, y) => S.agg[y.id].late - S.agg[x.id].late || x.name.localeCompare(y.name, "ar"));
+    },
+    update() {
+      const el = this.el; if (!el || !S.ready.payments || !S.ready.customers) return; const T = S.totals.churn || {}, all = this.rows.call({ ...this, q: "", f: "all" }), lost = {}, arrears = {};
+      all.forEach(c => { const a = S.agg[c.id]; if (a.count) { lost[a.lastCur] = (lost[a.lastCur] || 0) + a.lastAmt; arrears[a.lastCur] = (arrears[a.lastCur] || 0) + a.lastAmt * a.late; } });
+      $("#chK", el).innerHTML = [["trend", "#fb7185", `<span class="num">${T.all || 0}</span>`, "زبون متراجع"], ["clock", "#fbbf24", `<span class="num">${T.m2 || 0}</span>`, "متأخر شهرين"], ["alert", "#f43f5e", `<span class="num">${(T.m3 || 0) + (T.m4 || 0)}</span>`, "3 أشهر فأكثر"], ["dollar", "#818cf8", A.mm(lost), "دخل شهري مفقود تقريباً"], ["box", "#22d3ee", A.mm(arrears), "متأخرات تقديرية"]].map(([i, c, v, l]) => `<div class="kpi" style="--k:${c}"><div class="k-ico">${ic(i)}</div><div class="k-val">${v}</div><div class="k-lbl">${l}</div></div>`).join("");
+      const cnt = k => all.filter(c => { const l = S.agg[c.id].late; return k === "all" || (k === "2" && l === 2) || (k === "3" && l === 3) || (k === "4" && l >= 4); }).length;
+      $("#chC", el).innerHTML = [["all", "الكل"], ["2", "شهران"], ["3", "3 أشهر"], ["4", "4 أشهر فأكثر"]].map(([k, l]) => `<button class="chip ${this.f === k ? "on" : ""}" data-chip="${k}">${l} <small>${cnt(k)}</small></button>`).join("");
+      const rows = this.rows(), canW = A.can("write");
+      $("#chL", el).innerHTML = !rows.length ? H.empty("check", "لا يوجد متراجعون 🎉", "كل الزبائن الفعّالين يدفعون بانتظام") : `<div class="table-wrap to-cards"><table class="tbl"><thead><tr><th>الزبون</th><th>آخر دفعة</th><th>التأخر</th><th>متأخرات تقديرية</th><th>الرسالة</th><th></th></tr></thead><tbody>${rows.slice(0, 300).map(c => { const a = S.agg[c.id], r = this.sent(c); return `<tr><td class="first"><div class="cell-user">${A.avatar(c.name, "sm")}<div><a class="link" href="#/customer/${c.id}">${esc(c.name)}</a><small>${esc(c.phone || "بلا هاتف")}</small></div></div></td><td data-l="آخر دفعة">${A.money(a.lastAmt, a.lastCur)}<br><small class="faint num">${A.fmtDate(a.last)}${a.speed ? " • " + esc(a.speed) : ""}</small></td><td data-l="التأخر"><span class="badge ${a.late >= 4 ? "bad" : a.late === 3 ? "warn" : "info"}">${a.late} أشهر</span><br><small class="faint">مدفوع حتى ${esc(A.fmtMonth(a.paidUntil))}</small></td><td data-l="المتأخرات"><b class="bad">${A.money(a.lastAmt * a.late, a.lastCur)}</b>${a.hasDebt ? `<br><small class="warn">+ ديون ${esc(A.mmT(a.openDebt, " + "))}</small>` : ""}</td><td data-l="الرسالة">${r ? `<span class="badge ok">✔ ${esc(r.byName || "")} • ${A.ago(r.atMs)}</span>` : '<span class="faint">لم يُراسَل</span>'}</td><td class="act">${c.phone ? `<button class="btn sm btn-ok" data-wa="${c.id}">${ic("chat", "sm")} ${r ? "أعد المراسلة" : "استعده"}</button>` : ""}${A.can("pay") ? `<button class="icon-btn sm ok" data-pay="${c.id}" title="تسجيل دفعة">${ic("dollar", "sm")}</button>` : ""}${A.can("cust") ? `<button class="icon-btn sm danger" data-stop="${c.id}" title="إيقاف الاشتراك">${ic("x", "sm")}</button>` : ""}</td></tr>`; }).join("")}</tbody></table></div>`;
+    }
+  };
+
+
+  /* ═════════════════ مركز البيانات والتخزين (للمدير) ═════════════════ */
+  const GIB = 1073741824, QUOTA = { reads: 50000, writes: 20000, deletes: 20000 };
+  const mb = b => b >= 1048576 ? (b / 1048576).toFixed(1) + " م.ب" : Math.max(0.1, b / 1024).toFixed(1) + " ك.ب";
+  const COLL = [["customers", "الزبائن", "users"], ["payments", "الدفعات", "dollar"], ["debts", "الديون", "box"], ["expenses", "المصاريف", "card"], ["logs", "سجل النشاط", "activity"], ["trash", "سلة المحذوفات", "trash"], ["closings", "إغلاق الصندوق", "receipt"], ["reminders", "التذكيرات", "chat"], ["logSummaries", "ملخصات السجل", "file"], ["usage", "عدّاد الاستخدام", "chart"], ["profiles", "المستخدمون", "shield"]];
+  V.data = {
+    title: "مركز البيانات", tab: "storage", cache: {},
+    mount(el) {
+      this.el = el;
+      if (!A.can("admin")) { el.innerHTML = `<div class="page">${H.empty("lock", "هذه الصفحة للمدير فقط")}</div>`; return; }
+      el.innerHTML = `<div class="page"><div class="page-head"><div><h1>مركز البيانات والتخزين</h1><p>مساحة قاعدة البيانات ومن يستهلكها، وحصتك اليومية، والنسخ الاحتياطي، وتنظيف السجلات، وفحص سلامة البيانات</p></div></div><div class="tabs" id="dcTabs"></div><div id="dcBody"></div></div>`;
+      el.onclick = e => this.click(e); this.draw();
+    },
+    tabs: [["storage", "التخزين"], ["users", "حسب المستخدم"], ["quota", "الحصة اليومية"], ["backup", "النسخ الاحتياطي"], ["logs", "تفريغ السجلات"], ["issues", "كشف المشاكل"], ["months", "إقفال الأشهر"]],
+    draw() { $("#dcTabs", this.el).innerHTML = this.tabs.map(([k, l]) => `<button class="tab ${this.tab === k ? "on" : ""}" data-t="${k}">${l}</button>`).join(""); const f = this["t_" + this.tab]; $("#dcBody", this.el).innerHTML = '<div class="card">' + H.skeleton(3) + "</div>"; f.call(this); },
+    body(html) { const b = $("#dcBody", this.el); if (b) b.innerHTML = html; },
+    update() { if (this.tab === "months") this.t_months(); },
+    async click(e) {
+      const b = e.target.closest("[data-t],[data-a]"); if (!b) return; if (b.dataset.t) { this.tab = b.dataset.t; return this.draw(); }
+      const a = b.dataset.a, id = b.dataset.id;
+      if (a === "recount") { this.cache.storage = null; return this.t_storage(); } if (a === "usersCalc") return this.t_users(true);
+      if (a === "flush") { await A.flushUsage(); return this.t_quota(); } if (a === "exp") return this.exportColl(b.dataset.c, b.dataset.f); if (a === "expall") return this.exportAll();
+      if (a === "preview") return this.logPreview(); if (a === "purge") return this.logPurge();
+      if (a === "scan") return this.scan(false); if (a === "deep") return this.scan(true); if (a === "fixyear") { await A.fixYears(); A.toast("تم تثبيت السنة", { type: "ok" }); return this.scan(this.deep); }
+      if (a === "merge") return this.mergeDialog(id); if (a === "link") return this.linkDialog(id); if (a === "orphanTrash") return this.orphanTrash(id); if (a === "stampDeep") return this.stampDeep();
+      if (a === "lock") { const m = b.dataset.m, on = b.dataset.on === "1"; if (await A.confirm({ title: on ? "إقفال الشهر" : "فتح الشهر", icon: "lock", danger: false, text: on ? `بعد إقفال <b>${esc(A.fmtMonth(m))}</b> لن يستطيع أي موظف إضافة أو تعديل أو حذف دفعاته وديونه. أنت وحدك تستطيع.` : `سيستطيع الموظفون تعديل سجلات <b>${esc(A.fmtMonth(m))}</b> من جديد.`, ok: on ? "أقفل الشهر" : "افتح الشهر" })) { A.setLock(m, on); A.toast(on ? "تم إقفال الشهر" : "تم فتح الشهر", { type: "ok" }); } }
+    },
+
+    /* ---- 1) التخزين ---- */
+    async t_storage() {
+      if (this.cache.storage) return this.renderStorage(this.cache.storage);
+      try {
+        const rows = await Promise.all(COLL.map(async ([k, l, i]) => { let n = 0, avg = 0; try { n = await A.countDocs(k); } catch (e) { n = -1; } if (n > 0) { try { const sm = await A.col(k).limit(20).get(); A.usage.read(sm.size); const bs = sm.docs.map(d => A.estimateDocBytes(k, d.id, d.data())); avg = bs.length ? bs.reduce((x, y) => x + y, 0) / bs.length : 0; } catch (e) { } } return { k, l, i, n, avg, bytes: Math.max(0, n) * avg }; }));
+        this.cache.storage = rows; this.renderStorage(rows);
+      } catch (e) { this.body(`<div class="card">${H.empty("alert", "تعذّر حساب التخزين", esc(e.message || ""))}</div>`); }
+    },
+    renderStorage(rows) {
+      const total = A.sum(rows, r => r.bytes), pct = Math.min(100, total / GIB * 100), first = S.allCustomers.map(c => +(A.toDate(c.createdAt) || Date.now())).reduce((a, b) => Math.min(a, b), Date.now()), months = Math.max(3, (Date.now() - first) / 2592000000), perYear = total / months * 12, years = perYear > 0 ? (GIB - total) / perYear : 99;
+      this.body(`<div class="kpis"><div class="kpi" style="--k:#818cf8"><div class="k-ico">${ic("db")}</div><div class="k-val num" style="font-size:26px">${mb(total)}</div><div class="k-lbl">المساحة المستخدمة (تقدير)</div><div class="k-sub">من 1 جيجا مجانية</div></div><div class="kpi" style="--k:#34d399"><div class="k-ico">${ic("chart")}</div><div class="k-val num" style="font-size:26px">${pct.toFixed(1)}%</div><div class="k-lbl">من الحصة المجانية</div></div><div class="kpi" style="--k:#fbbf24"><div class="k-ico">${ic("trend")}</div><div class="k-val num" style="font-size:26px">${mb(perYear)}</div><div class="k-lbl">نمو سنوي متوقّع</div></div><div class="kpi" style="--k:#22d3ee"><div class="k-ico">${ic("calendar")}</div><div class="k-val num" style="font-size:26px">${years > 50 ? "50+" : years.toFixed(1)}</div><div class="k-lbl">سنوات حتى الامتلاء</div></div></div>
+        <div class="card" style="margin-bottom:16px"><div class="progress"><i style="width:${Math.max(1, pct)}%"></i></div><p class="faint" style="font-size:12.5px;margin-top:10px">التقدير يشمل الفهارس التلقائية (وهي الجزء الأكبر من المساحة). الرقم الرسمي في <b>Firebase Console ← Firestore ← Usage</b>.</p></div>
+        <div class="card flush"><div style="padding:20px 20px 0"><div class="card-head"><h3>المساحة حسب المجال</h3><button class="btn sm btn-soft" data-a="recount">${ic("refresh", "sm")} إعادة الحساب</button></div></div><div class="table-wrap to-cards"><table class="tbl"><thead><tr><th>المجال</th><th>عدد السجلات</th><th>متوسط السجل</th><th>المساحة</th><th style="width:30%">النسبة</th></tr></thead><tbody>${rows.slice().sort((a, b) => b.bytes - a.bytes).map(r => `<tr><td class="first"><div class="row" style="gap:10px"><span class="icon-btn sm" style="background:var(--surface-2)">${ic(r.i, "sm")}</span><b>${esc(r.l)}</b></div></td><td data-l="العدد"><span class="num">${r.n < 0 ? "—" : A.num(r.n)}</span></td><td data-l="المتوسط"><span class="num">${r.avg ? mb(r.avg) : "—"}</span></td><td data-l="المساحة"><b class="num">${mb(r.bytes)}</b></td><td data-l="النسبة"><div class="progress"><i style="width:${total ? Math.max(1, r.bytes / total * 100) : 0}%"></i></div></td></tr>`).join("")}</tbody></table></div></div>`);
+    },
+
+    /* ---- 2) حسب المستخدم ---- */
+    async t_users(run) {
+      if (!run && !this.cache.users) return this.body(`<div class="card">${H.empty("users", "المساحة حسب المستخدم", "يحسب كم سجلاً أنشأ كل موظف وحجمه التقديري (يستخدم بضع قراءات تجميعية فقط)", `<button class="btn btn-primary" data-a="usersCalc">${ic("chart")} احسب الآن</button>`)}</div>`);
+      if (run) { this.body(`<div class="card">${H.skeleton(3)}</div>`); try { const st = this.cache.storage || await (async () => { this.cache.storage = null; await this.t_storage(); return this.cache.storage; })(), avg = Object.fromEntries((st || []).map(r => [r.k, r.avg || 3500])); const rows = await Promise.all(S.profiles.map(async p => { const [c, pa, d, l] = await Promise.all([["customers", "by"], ["payments", "by"], ["debts", "by"], ["logs", "uid"]].map(([k, f]) => A.countDocs(k, [[f, "==", p.id]]).catch(() => 0))); return { p, c, pa, d, l, bytes: c * (avg.customers || 2800) + pa * (avg.payments || 3900) + d * (avg.debts || 3500) + l * (avg.logs || 3200) }; })); this.cache.users = rows; } catch (e) { return this.body(`<div class="card">${H.empty("alert", "تعذّر الحساب", esc(e.message || ""))}</div>`); } }
+      const rows = this.cache.users, tot = A.sum(rows, r => r.bytes);
+      this.body(`<div class="card flush"><div style="padding:20px 20px 0"><div class="card-head"><h3>ما أنشأه كل حساب</h3><button class="btn sm btn-soft" data-a="usersCalc">${ic("refresh", "sm")} إعادة الحساب</button></div></div><div class="table-wrap to-cards"><table class="tbl"><thead><tr><th>المستخدم</th><th>زبائن</th><th>دفعات</th><th>ديون</th><th>عمليات سجل</th><th>المساحة التقريبية</th></tr></thead><tbody>${rows.sort((a, b) => b.bytes - a.bytes).map(r => `<tr><td class="first"><div class="cell-user">${A.avatar(r.p.name, "sm")}<div><b>${esc(r.p.name)}</b><small>${A.roleLabel(r.p.role)}</small></div></div></td><td data-l="زبائن"><span class="num">${A.num(r.c)}</span></td><td data-l="دفعات"><span class="num">${A.num(r.pa)}</span></td><td data-l="ديون"><span class="num">${A.num(r.d)}</span></td><td data-l="السجل"><span class="num">${A.num(r.l)}</span></td><td data-l="المساحة"><b class="num">${mb(r.bytes)}</b> <small class="faint">(${tot ? Math.round(r.bytes / tot * 100) : 0}%)</small></td></tr>`).join("")}</tbody></table></div></div>`);
+    },
+
+    /* ---- 3) الحصة اليومية ---- */
+    async t_quota() {
+      const day = A.today(), d7 = (() => { const d = new Date(); d.setDate(d.getDate() - 6); return A.localDay(d); })();
+      let docs = []; try { docs = (await A.col("usage").where("date", ">=", d7).get()).docs.map(d => d.data()); } catch (e) { console.error(e); }
+      const today = docs.filter(x => x.date === day), sum = (arr, k) => A.sum(arr, x => x[k] || 0), r = sum(today, "reads"), w = sum(today, "writes"), dl = sum(today, "deletes"), snap = A.usage.snap();
+      const meter = (l, v, max) => { const p = Math.min(100, v / max * 100); return `<div class="card"><div class="row between"><b>${l}</b><span class="num">${A.num(v)} / ${A.num(max)}</span></div><div class="progress" style="margin-top:10px"><i style="width:${Math.max(1, p)}%;${p > 90 ? "background:var(--bad)" : p > 70 ? "background:var(--warn)" : ""}"></i></div><small class="${p > 90 ? "bad" : p > 70 ? "warn" : "faint"}">${p.toFixed(1)}% من الحد اليومي المجاني${p > 90 ? " — اقتربت جداً!" : p > 70 ? " — انتبه" : ""}</small></div>`; };
+      const days = [...new Set(docs.map(x => x.date))].sort(), mx = Math.max(1, ...days.map(d => sum(docs.filter(x => x.date === d), "reads")));
+      this.body(`<div class="grid3" style="gap:14px;margin-bottom:16px">${meter("القراءات اليوم", r, QUOTA.reads)}${meter("الكتابات اليوم", w, QUOTA.writes)}${meter("عمليات الحذف اليوم", dl, QUOTA.deletes)}</div>
+        <p class="faint" style="font-size:12.5px;margin-bottom:14px">الأرقام <b>تقديرية</b>: يحسبها كل جهاز ويرسلها كل 5 دقائق. قد تختلف قليلاً عن فاتورة Firebase (قراءات القواعد وإعادة الاتصال). الرسمي: <a class="link" href="https://console.firebase.google.com/project/${esc(window.FIREBASE_CONFIG.projectId)}/firestore/databases/-default-/usage" target="_blank" rel="noopener">Firebase ← Usage ↗</a></p>
+        <div class="grid-dash two" style="align-items:start"><div class="card flush"><div style="padding:20px 20px 0"><div class="card-head"><h3>استهلاك اليوم حسب المستخدم</h3><button class="btn sm btn-soft" data-a="flush">${ic("refresh", "sm")} تحديث الآن</button></div></div>${today.length ? `<div class="table-wrap to-cards"><table class="tbl"><thead><tr><th>المستخدم</th><th>قراءات</th><th>كتابات</th><th>حذف</th></tr></thead><tbody>${today.sort((a, b) => (b.reads || 0) - (a.reads || 0)).map(x => `<tr><td class="first"><b>${esc(x.name || "")}</b></td><td data-l="قراءات"><span class="num">${A.num(x.reads || 0)}</span></td><td data-l="كتابات"><span class="num">${A.num(x.writes || 0)}</span></td><td data-l="حذف"><span class="num">${A.num(x.deletes || 0)}</span></td></tr>`).join("")}</tbody></table></div>` : H.empty("chart", "لا بيانات بعد", "تظهر بعد أن تُرسل الأجهزة أرقامها (كل 5 دقائق)")}</div>
+        <div class="card"><div class="card-head"><h3>القراءات آخر 7 أيام</h3></div>${days.length ? `<div class="hchart" style="grid-template-columns:repeat(${days.length},1fr)">${days.map(d => { const v = sum(docs.filter(x => x.date === d), "reads"); return `<div class="hc"><i style="height:${Math.max(4, v / mx * 100)}%" title="${A.fmtDate(d)}: ${A.num(v)}"></i><span>${d.slice(8)}</span></div>`; }).join("")}</div>` : H.empty("chart", "لا بيانات")}<p class="faint" style="font-size:12.5px;margin-top:12px">جلستك الحالية: ${A.num(snap.r)} قراءة • ${A.num(snap.w)} كتابة • ${A.num(snap.d)} حذف</p></div></div>`);
+    },
+
+    /* ---- 4) النسخ الاحتياطي ---- */
+    t_backup() {
+      this.body(`<div class="card" style="margin-bottom:16px"><div class="card-head"><div><h3>نسخة احتياطية كاملة</h3><small>كل المجالات في ملف JSON واحد (يقرأ كل الوثائق ويُحتسب من حصتك)</small></div><button class="btn btn-primary" data-a="expall">${ic("download")} تنزيل النسخة الكاملة</button></div><div id="bkMsg" class="muted" style="font-size:13px"></div></div>
+        <div class="card flush"><div style="padding:20px 20px 0"><div class="card-head"><h3>تصدير مجال واحد</h3></div></div><div class="table-wrap to-cards"><table class="tbl"><thead><tr><th>المجال</th><th></th></tr></thead><tbody>${COLL.filter(c => !["usage"].includes(c[0])).map(([k, l, i]) => `<tr><td class="first"><div class="row" style="gap:10px"><span class="icon-btn sm" style="background:var(--surface-2)">${ic(i, "sm")}</span><b>${esc(l)}</b></div></td><td class="act"><button class="btn sm btn-soft" data-a="exp" data-c="${k}" data-f="json">JSON</button> ${["customers", "payments", "debts", "expenses", "logs"].includes(k) ? `<button class="btn sm btn-soft" data-a="exp" data-c="${k}" data-f="csv">Excel (CSV)</button>` : ""}</td></tr>`).join("")}</tbody></table></div></div>`);
+    },
+    async exportColl(coll, fmt) {
+      const msg = $("#bkMsg", this.el); A.toast("جارٍ قراءة البيانات...", { type: "info", ms: 2500 });
+      try {
+        const rows = A.jsonSafe(await A.fetchAll(coll)), name = `${coll}-${A.today()}`;
+        if (fmt === "csv") { const keys = [...new Set(rows.flatMap(r => Object.keys(r).filter(k => typeof r[k] !== "object" || r[k] === null)))]; A.csv(name + ".csv", [keys, ...rows.map(r => keys.map(k => r[k]))]); } else A.download(name + ".json", JSON.stringify(rows, null, 1), "application/json");
+        A.toast(`تم تصدير ${rows.length} سجل`, { type: "ok" });
+      } catch (e) { A.toast("تعذّر التصدير: " + (e.message || e.code), { type: "bad" }); }
+    },
+    async exportAll() {
+      const msg = $("#bkMsg", this.el), out = { version: window.APP_VERSION, exportedAt: new Date().toISOString(), collections: {} };
+      try { for (const [k, l] of COLL.filter(c => c[0] !== "usage")) { if (msg) msg.textContent = `جارٍ قراءة ${l}...`; out.collections[k] = A.jsonSafe(await A.fetchAll(k)); } A.download(`backup-full-${A.today()}.json`, JSON.stringify(out), "application/json"); if (msg) msg.textContent = "تم تنزيل النسخة الكاملة ✔"; A.toast("تم تنزيل النسخة الكاملة", { type: "ok" }); }
+      catch (e) { if (msg) msg.innerHTML = `<span class="bad">تعذّر: ${esc(e.message || e.code)}</span>`; }
+    },
+
+    /* ---- 5) تفريغ السجلات ---- */
+    async t_logs() {
+      let n = 0, oldest = "", newest = ""; try { n = await A.countDocs("logs"); const o = await A.col("logs").orderBy("tsClient").limit(1).get(), w = await A.col("logs").orderBy("tsClient", "desc").limit(1).get(); A.usage.read(o.size + w.size); oldest = o.docs[0] ? A.localDay(o.docs[0].data().tsClient) : ""; newest = w.docs[0] ? A.localDay(w.docs[0].data().tsClient) : ""; } catch (e) { console.error(e); }
+      let sums = []; try { sums = (await A.col("logSummaries").get()).docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => b.id.localeCompare(a.id)); } catch (e) { }
+      this.logsN = n;
+      this.body(`<div class="kpis" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr))"><div class="kpi" style="--k:#818cf8"><div class="k-ico">${ic("activity")}</div><div class="k-val num">${A.num(n)}</div><div class="k-lbl">سجل نشاط</div></div><div class="kpi" style="--k:#22d3ee"><div class="k-ico">${ic("calendar")}</div><div class="k-val num" style="font-size:20px">${oldest ? A.fmtDate(oldest) : "—"}</div><div class="k-lbl">أقدم سجل</div></div><div class="kpi" style="--k:#fbbf24"><div class="k-ico">${ic("db")}</div><div class="k-val num" style="font-size:22px">${mb(n * 3200)}</div><div class="k-lbl">مساحته التقريبية</div></div></div>
+        <div class="card" style="margin-bottom:16px"><div class="card-head"><div><h3>تفريغ السجلات القديمة</h3><small>للمدير وحده • لا يمكن لأي موظف حذف السجل</small></div></div>
+          <div class="grid2"><div class="field"><label>احتفظ بآخر</label><select class="select" id="lgKeep"><option value="90">3 أشهر</option><option value="180">6 أشهر</option><option value="365" selected>12 شهراً (موصى به)</option><option value="730">24 شهراً</option><option value="0">لا شيء — تفريغ كل السجلات</option></select></div><div class="field"><label>الخيارات</label><div class="stack" style="gap:10px"><label class="check"><input type="checkbox" id="lgSum" checked> احتفظ بملخص شهري لكل موظف قبل الحذف</label><label class="check"><input type="checkbox" id="lgExp"> نزّل نسخة JSON من المحذوف (اختياري)</label></div></div></div>
+          <button class="btn btn-soft" data-a="preview">${ic("search")} احسب ما سيُحذف</button><div id="lgPrev" class="muted" style="margin:14px 0;font-size:14px"></div>
+          <div id="lgConfirmBox" class="hide"><div class="field"><label>للتأكيد اكتب <b id="lgWord">تفريغ</b></label><input class="input" id="lgConfirm" autocomplete="off" placeholder="تفريغ"></div><button class="btn btn-danger" data-a="purge" id="lgGo" disabled>${ic("trash")} تفريغ السجلات الآن</button><div id="lgProg" class="muted" style="margin-top:10px"></div></div></div>
+        <div class="card flush"><div style="padding:20px 20px 0"><div class="card-head"><h3>الملخصات الشهرية المحفوظة</h3></div></div>${sums.length ? `<div class="table-wrap to-cards"><table class="tbl"><thead><tr><th>الشهر</th><th>الموظف</th><th>عمليات</th><th>دفعات</th><th>تعديل/حذف دفعات</th><th>المحصَّل (من السجل)</th></tr></thead><tbody>${sums.flatMap(m => Object.entries(m.users || {}).map(([uid, u]) => `<tr><td class="first"><b>${esc(m.id)}</b></td><td data-l="الموظف">${esc(u.name || uid)}</td><td data-l="عمليات"><span class="num">${u.total || 0}</span></td><td data-l="دفعات"><span class="num">${u.pay || 0}</span></td><td data-l="تعديل/حذف"><span class="num">${(u.payEdit || 0)} / ${(u.payDel || 0)}</span></td><td data-l="المحصَّل">${A.mm(u.collected || {})}</td></tr>`)).join("")}</tbody></table></div>` : H.empty("file", "لا ملخصات بعد", "تُحفظ تلقائياً عند تفريغ السجلات إن فعّلت الخيار")}</div>`);
+      const keep = $("#lgKeep", this.el), conf = $("#lgConfirm", this.el), go = $("#lgGo", this.el); const word = () => (keep.value === "0" ? "حذف كل السجلات" : "تفريغ");
+      keep.onchange = () => { $("#lgPrev", this.el).textContent = ""; $("#lgConfirmBox", this.el).classList.add("hide"); }; conf.oninput = () => { go.disabled = conf.value.trim() !== word(); };
+      this.word = word;
+    },
+    cutoff() { const k = Number($("#lgKeep", this.el).value); return k === 0 ? Date.now() + 1000 : Date.now() - k * 86400000; },
+    async logPreview() {
+      const box = $("#lgPrev", this.el); box.textContent = "جارٍ الحساب..."; try { const cut = this.cutoff(), n = await A.countDocs("logs", [["tsClient", "<", cut]]);
+        $("#lgWord", this.el).textContent = this.word(); $("#lgConfirm", this.el).placeholder = this.word();
+        box.innerHTML = n ? `سيُحذف <b class="bad num">${A.num(n)}</b> سجل (أقدم من <b>${A.fmtDate(A.localDay(cut))}</b>) وتتحرر مساحة تقارب <b>${mb(n * 3200)}</b>. ${n > 15000 ? '<br><span class="warn">⚠ العدد كبير: حد الحذف اليومي المجاني 20 ألف، فقد تُقسَّم العملية على يومين.</span>' : ""}` : "لا توجد سجلات أقدم من هذا التاريخ — لا شيء يُحذف.";
+        $("#lgConfirmBox", this.el).classList.toggle("hide", !n); this.toPurge = n; } catch (e) { box.innerHTML = `<span class="bad">تعذّر الحساب: ${esc(e.message || e.code)}</span>`; }
+    },
+    async logPurge() {
+      const prog = $("#lgProg", this.el), go = $("#lgGo", this.el), cut = this.cutoff(), sum = $("#lgSum", this.el).checked, exp = $("#lgExp", this.el).checked; go.disabled = true;
+      try {
+        if (exp) { prog.textContent = "جارٍ تجهيز النسخة..."; const s = await A.col("logs").where("tsClient", "<", cut).orderBy("tsClient").get(); A.usage.read(s.size); A.download(`logs-before-${A.localDay(cut)}.json`, JSON.stringify(A.jsonSafe(s.docs.map(d => ({ id: d.id, ...d.data() }))), null, 1), "application/json"); }
+        const n = await A.purgeLogs({ cutoffMs: cut, summary: sum, onProgress: k => { prog.textContent = `جارٍ الحذف... ${A.num(k)} سجل`; } });
+        prog.innerHTML = `<span class="ok">✔ تم حذف ${A.num(n)} سجل</span>`; A.toast(`تم تفريغ ${A.num(n)} سجل`, { type: "ok", title: "✔ تم" }); setTimeout(() => this.t_logs(), 800);
+      } catch (e) { go.disabled = false; prog.innerHTML = `<span class="bad">فشل: ${esc(e.message || e.code)}</span>`; }
+    },
+
+    /* ---- 6) كشف المشاكل ---- */
+    t_issues() {
+      this.body(`<div class="card">${H.empty("shield", "فحص سلامة البيانات", "الفحص السريع يعمل على البيانات المحمّلة (مجاني). الفحص العميق يقرأ كل الدفعات والديون في كل السنوات ويستهلك قراءات بعددها.", `<div class="row wrap" style="justify-content:center"><button class="btn btn-primary" data-a="scan">${ic("search")} فحص سريع</button><button class="btn btn-soft" data-a="deep">${ic("db")} فحص عميق (كل السنوات)</button></div>`)}</div>`);
+    },
+    async scan(deep) {
+      this.deep = deep; this.body(`<div class="card">${H.skeleton(4)}</div>`);
+      let pays = S.allPayments, debts = S.allDebts, reads = 0;
+      if (deep) { try { pays = await A.fetchAll("payments"); debts = await A.fetchAll("debts"); reads = pays.length + debts.length; } catch (e) { return this.body(`<div class="card">${H.empty("alert", "تعذّر الفحص العميق", esc(e.message || ""))}</div>`); } }
+      const cs = S.allCustomers, cm = S.cMap, P = {}; const issues = { dups: [], noYearC: cs.filter(c => !c.year), orphanP: [], orphanD: [], noYearP: [], bad: [] };
+      // مكررون داخل السنة: بالاسم العربي أو الإنكليزي أو الهاتف
+      const groups = new Map(); const add = (k, c) => { if (!k) return; (groups.get(k) || groups.set(k, new Set()).get(k)).add(c); };
+      cs.forEach(c => { add(c._y + "|n|" + A.normName(c.name), c); if (c.nameEn) add(c._y + "|e|" + A.normName(c.nameEn), c); const ph = String(c.phone || "").replace(/\D/g, ""); if (ph.length >= 8) add(c._y + "|p|" + ph.slice(-9), c); });
+      const seen = new Set(); groups.forEach(set => { if (set.size < 2) return; const ids = [...set].map(c => c.id).sort(), key = ids.join(","); if (seen.has(key)) return; seen.add(key); issues.dups.push([...set]); });
+      pays.forEach(p => { if (!cm[p.customerId]) issues.orphanP.push(p); else if (!p.year) issues.noYearP.push(p); if (!(Number(p.amount) > 0) || !p.date || !A.CUR[p.currency || A.defCur()]) issues.bad.push({ t: "دفعة", id: p.id, why: !(Number(p.amount) > 0) ? "مبلغ غير صالح" : !p.date ? "بلا تاريخ" : "عملة غير معروفة", name: p.customerName }); });
+      debts.forEach(d => { if (!cm[d.customerId]) issues.orphanD.push(d); else if (!d.year) issues.noYearP.push(d); if ((Number(d.paid) || 0) > (Number(d.amount) || 0) + 0.0001) issues.bad.push({ t: "دين", id: d.id, why: "المسدّد أكبر من المبلغ", name: d.customerName }); });
+      cs.forEach(c => { if (!String(c.name || "").trim()) issues.bad.push({ t: "زبون", id: c.id, why: "بلا اسم", name: "" }); });
+      this.issues = issues; const total = issues.dups.length + issues.noYearC.length + issues.orphanP.length + issues.orphanD.length + issues.noYearP.length + issues.bad.length;
+      const sec = (title, n, body, cls) => `<div class="card" style="margin-bottom:14px"><div class="card-head"><h3>${title} <span class="badge ${n ? cls || "warn" : "ok"}">${n || "سليم ✔"}</span></h3></div>${n ? body : ""}</div>`;
+      this.body(`<div class="row between wrap" style="margin-bottom:14px"><b>${total ? `⚠ ${total} مشكلة` : "✔ لا توجد مشاكل"} <span class="faint" style="font-weight:400">— ${deep ? `فحص عميق (${A.num(reads)} قراءة)` : "فحص سريع"} • ${pays.length} دفعة • ${debts.length} دين • ${cs.length} زبون</span></b><div class="row"><button class="btn sm btn-soft" data-a="scan">فحص سريع</button><button class="btn sm btn-soft" data-a="deep">فحص عميق</button></div></div>
+        ${sec("زبائن مكررون", issues.dups.length, issues.dups.slice(0, 40).map((g, i) => `<div class="flag med"><div class="row between wrap" style="gap:10px"><div><b>${g.map(c => esc(c.name)).join(" ≈ ")}</b><br><small class="faint">${g.map(c => `${c._y} • ${S.agg[c.id] ? S.agg[c.id].count : 0} دفعة${c.phone ? " • " + esc(c.phone) : ""}`).join("  |  ")}</small></div><button class="btn sm btn-soft" data-a="merge" data-id="${i}">${ic("users", "sm")} دمج</button></div></div>`).join(""))}
+        ${sec("زبائن بلا حقل «السنة»", issues.noYearC.length, `<p class="muted" style="font-size:13.5px;margin-bottom:10px">${issues.noYearC.length} زبون — بدونها قد لا تظهر دفعاتهم. <button class="btn sm btn-ok" data-a="fixyear">${ic("check", "sm")} ثبّت السنة تلقائياً</button></p>`)}
+        ${sec("دفعات أو ديون بلا حقل «السنة»", issues.noYearP.length, `<p class="muted" style="font-size:13.5px;margin-bottom:10px">${issues.noYearP.length} سجل لن تعرضه الصفحات الرئيسية. <button class="btn sm btn-ok" data-a="stampDeep">${ic("check", "sm")} ثبّت السنة لها</button></p>`)}
+        ${sec("دفعات يتيمة (بلا زبون)", issues.orphanP.length, issues.orphanP.slice(0, 50).map(p => `<div class="flag high"><div class="row between wrap" style="gap:10px"><div><b>${esc(A.moneyT(p.amount, A.curOf(p)))} • ${A.fmtDate(p.date)}</b><br><small class="faint">كان للزبون «${esc(p.customerName || "؟")}» — سجّلها ${esc(p.byName || "—")}</small></div><div class="row"><button class="btn sm btn-soft" data-a="link" data-id="p:${p.id}">ربط بزبون</button><button class="btn sm btn-danger" data-a="orphanTrash" data-id="p:${p.id}">للسلة</button></div></div></div>`).join(""), "bad")}
+        ${sec("ديون يتيمة (بلا زبون)", issues.orphanD.length, issues.orphanD.slice(0, 50).map(d => `<div class="flag high"><div class="row between wrap" style="gap:10px"><div><b>${esc(d.title)} • ${esc(A.moneyT(d.amount, A.curOf(d)))}</b><br><small class="faint">كان للزبون «${esc(d.customerName || "؟")}»</small></div><div class="row"><button class="btn sm btn-soft" data-a="link" data-id="d:${d.id}">ربط بزبون</button><button class="btn sm btn-danger" data-a="orphanTrash" data-id="d:${d.id}">للسلة</button></div></div></div>`).join(""), "bad")}
+        ${sec("بيانات غير صالحة", issues.bad.length, `<div class="table-wrap"><table class="tbl"><tbody>${issues.bad.slice(0, 60).map(x => `<tr><td>${x.t}</td><td>${esc(x.name || "—")}</td><td class="bad">${x.why}</td></tr>`).join("")}</tbody></table></div>`)}`);
+    },
+    mergeDialog(i) {
+      const g = this.issues.dups[Number(i)]; if (!g) return; let primary = g.slice().sort((a, b) => (S.agg[b.id] ? S.agg[b.id].count : 0) - (S.agg[a.id] ? S.agg[a.id].count : 0))[0].id;
+      const m = A.modal({ title: "دمج زبائن مكررين", body: `<p class="muted" style="font-size:14px;margin-bottom:12px">اختر الزبون <b>الأساسي</b>. تُنقل دفعات وديون الباقين إليه، وتُنقل نسخهم لسلة المحذوفات (يمكنك استعادتهم).</p>${g.map(c => `<label class="row" style="gap:12px;padding:12px;border:1px solid var(--border);border-radius:12px;margin-bottom:8px;cursor:pointer"><input type="radio" name="pri" value="${c.id}" ${c.id === primary ? "checked" : ""} style="accent-color:var(--brand-1);width:18px;height:18px"><div><b>${esc(c.name)}</b><br><small class="faint">${c._y} • ${S.agg[c.id] ? S.agg[c.id].count : 0} دفعة${c.phone ? " • " + esc(c.phone) : ""}</small></div></label>`).join("")}`, footer: `<button class="btn btn-soft" data-x2>إلغاء</button><button class="btn btn-primary" id="mgGo">${ic("check")} دمج</button>` });
+      $("[data-x2]", m.el).onclick = m.close;
+      $("#mgGo", m.el).onclick = async ev => { ev.currentTarget.disabled = true; const pri = (m.el.querySelector("input[name=pri]:checked") || {}).value; try { const n = await A.mergeCustomers(pri, g.map(c => c.id)); m.close(); A.toast(`تم دمج ${n} زبون`, { type: "ok", title: "✔ تم" }); setTimeout(() => this.scan(this.deep), 900); } catch (e) { ev.currentTarget.disabled = false; A.toast(e.message || "تعذّر الدمج", { type: "bad" }); } };
+    },
+    findOrphan(key) { const [t, id] = key.split(":"); return { t, id, doc: (t === "p" ? this.issues.orphanP : this.issues.orphanD).find(x => x.id === id) }; },
+    linkDialog(key) {
+      const o = this.findOrphan(key); if (!o.doc) return;
+      const m = A.modal({ title: "ربط السجل بزبون", body: `<form id="lkF">${H.pickerHtml("customerId", "")}</form>`, footer: `<button class="btn btn-soft" data-x2>إلغاء</button><button class="btn btn-primary" id="lkGo">${ic("check")} ربط</button>` }); H.bindPicker($("#lkF", m.el)); $("[data-x2]", m.el).onclick = m.close;
+      $("#lkGo", m.el).onclick = () => { const cid = $("#lkF", m.el).customerId.value, c = S.cMap[cid]; if (!c) return A.toast("اختر الزبون من القائمة", { type: "warn" }); A.write(b => b.update(A.col(o.t === "p" ? "payments" : "debts").doc(o.id), { customerId: cid, customerName: c.name, year: c._y }), { action: "data.fix", entity: "system", entityId: o.id, summary: `ربط سجل يتيم بالزبون «${c.name}»`, customerId: cid, customerName: c.name, uid: S.user.uid, userName: S.me.name, userEmail: S.user.email, ts: A.FV().serverTimestamp(), tsClient: Date.now() }); m.close(); A.toast("تم الربط", { type: "ok" }); setTimeout(() => this.scan(this.deep), 900); };
+    },
+    async orphanTrash(key) {
+      const o = this.findOrphan(key); if (!o.doc) return; if (!(await A.confirm({ title: "نقل للسلة", text: "سيُنقل هذا السجل اليتيم لسلة المحذوفات." }))) return;
+      const d = { ...o.doc }; delete d.id; delete d._y; const tr = A.col("trash").doc();
+      A.write(b => { b.delete(A.col(o.t === "p" ? "payments" : "debts").doc(o.id)); b.set(tr, { type: o.t === "p" ? "payment" : "debt", origId: o.id, label: `سجل يتيم ${A.moneyT(d.amount, A.curOf(d))}`, customerId: d.customerId || "", customerName: d.customerName || "", data: d, children: null, year: S.year, deletedBy: S.user.uid, deletedByName: S.me.name, deletedAt: A.FV().serverTimestamp(), tsClient: Date.now() }); }, { action: "data.fix", entity: "system", entityId: o.id, summary: "نقل سجل يتيم للسلة", customerId: "", customerName: "", uid: S.user.uid, userName: S.me.name, userEmail: S.user.email, ts: A.FV().serverTimestamp(), tsClient: Date.now() });
+      A.toast("نُقل للسلة", { type: "ok" }); setTimeout(() => this.scan(this.deep), 900);
+    },
+    async stampDeep() {
+      const list = this.issues.noYearP; if (!list.length) return; let n = 0;
+      try { for (let i = 0; i < list.length; i += 400) { const b = A.batch(); list.slice(i, i + 400).forEach(x => { const c = S.cMap[x.customerId]; if (!c) return; b.update(A.col(x.paid !== undefined || x.title ? "debts" : "payments").doc(x.id), { year: c._y }); n++; }); await b.commit(); } A.toast(`تم تثبيت السنة لـ ${n} سجل`, { type: "ok" }); setTimeout(() => this.scan(true), 900); } catch (e) { A.toast("تعذّر: " + (e.message || e.code), { type: "bad" }); }
+    },
+
+    /* ---- 7) إقفال الأشهر ---- */
+    t_months() {
+      const Y = S.year, now = A.monthKey(), locks = S.locks || {};
+      this.body(`<div class="card" style="margin-bottom:16px"><b>ما هو إقفال الشهر؟</b><p class="muted" style="font-size:14px;margin-top:6px">بعد مراجعة حسابات شهر وتسليم صندوقه، تُقفله فلا يستطيع أي موظف إضافة دفعاته وديونه أو تعديلها أو حذفها (تُفرض الحماية في قاعدة البيانات أيضاً). أنت وحدك تستطيع التعديل أو فتح الشهر.</p></div>
+        <div class="card flush"><div class="table-wrap to-cards"><table class="tbl"><thead><tr><th>الشهر</th><th>دفعات</th><th>المحصَّل</th><th>الحالة</th><th></th></tr></thead><tbody>${Array.from({ length: 12 }, (_, i) => `${Y}-${String(i + 1).padStart(2, "0")}`).map(m => { const ps = S.payments.filter(p => String(p.date).slice(0, 7) === m), lk = locks[m]; return `<tr><td class="first"><b>${esc(A.fmtMonth(m))}</b>${m === now ? ' <span class="badge info">الحالي</span>' : ""}</td><td data-l="دفعات"><span class="num">${ps.length}</span></td><td data-l="المحصَّل">${A.mm(A.sumBy(ps, p => p.amount))}</td><td data-l="الحالة">${lk ? `<span class="badge bad">${ic("lock", "sm")} مُقفل</span>${lk.byName ? `<br><small class="faint">${esc(lk.byName)}</small>` : ""}` : '<span class="badge ok">مفتوح</span>'}</td><td class="act">${lk ? `<button class="btn sm btn-soft" data-a="lock" data-m="${m}" data-on="0">فتح</button>` : `<button class="btn sm btn-danger" data-a="lock" data-m="${m}" data-on="1">${ic("lock", "sm")} إقفال</button>`}</td></tr>`; }).join("")}</tbody></table></div></div>`);
     }
   };
 
