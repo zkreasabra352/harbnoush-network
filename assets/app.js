@@ -53,6 +53,7 @@
       <div style="margin-top:14px;font-size:13px;text-align:center"><button class="link" id="lgTheme" type="button">${document.documentElement.dataset.theme === "dark" ? "الوضع الفاتح" : "الوضع الداكن"}</button></div>
       ${window.IS_DEMO ? `<div style="margin-top:20px;padding:14px;border-radius:14px;background:var(--grad-soft);font-size:13px"><b>🎮 وضع التجربة</b> — بيانات وهمية داخل متصفحك فقط.<div class="row wrap" style="margin-top:10px;gap:8px"><button class="btn sm btn-soft" data-demo="admin@demo.com">مدير</button><button class="btn sm btn-soft" data-demo="ahmad@demo.com">موظف</button><button class="btn sm btn-soft" data-demo="viewer@demo.com">مراقب</button></div></div>` : ""}
       <div class="foot" dir="ltr">© 2027 Harbnoush Network</div>`;
+    try { if (sessionStorage.getItem("hn_kicked")) { sessionStorage.removeItem("hn_kicked"); setTimeout(() => { const e = $("#lgErr"); if (e) { e.textContent = "أنهى المدير جلستك. سجّل الدخول من جديد للمتابعة."; e.classList.add("show"); } }, 50); } } catch (e) { }
     const err = $("#lgErr"), show = m => { err.textContent = m; err.classList.remove("show"); void err.offsetWidth; err.classList.add("show"); };
     $("#lgEye").onclick = () => { const p = $("#lgPass"); const t = p.type === "password"; p.type = t ? "text" : "password"; $("#lgEye").innerHTML = ic(t ? "eyeoff" : "eye", "sm"); };
     $("#lgTheme").onclick = () => { A.setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark"); loginUI("form"); };
@@ -67,7 +68,7 @@
   }
 
   /* ───────────── الهيكل ───────────── */
-  const NAV = [["dashboard", "الرئيسية", "home"], ["customers", "الزبائن", "users"], ["expiring", "المنتهون قريباً", "bell"], ["churn", "المتراجعون", "trend"], ["debts", "الديون", "box"], ["closing", "إغلاق الصندوق", "receipt", false, null, "pay"], ["expenses", "المصاريف", "card", false, null, "expenses"], ["reports", "التقارير", "chart", false, null, "reports"], ["archive", window.ARCHIVE_LABEL || "جرد 2026", "calendar", false, window.ARCHIVE_URL], ["logs", "السجلات", "activity", false, null, "logs"], ["staff", "مراقبة الموظفين", "eye", true], ["trash", "سلة المحذوفات", "trash", true], ["data", "مركز البيانات", "db", true], ["users", "المستخدمون", "shield", "admin"], ["settings", "الإعدادات", "sliders"]];
+  const NAV = [["dashboard", "الرئيسية", "home"], ["customers", "الزبائن", "users"], ["expiring", "المنتهون قريباً", "bell"], ["churn", "المتراجعون", "trend"], ["debts", "الديون", "box"], ["closing", "إغلاق الصندوق", "receipt", false, null, "pay", "featClosing"], ["expenses", "المصاريف", "card", false, null, "expenses"], ["reports", "التقارير", "chart", false, null, "reports"], ["archive", window.ARCHIVE_LABEL || "جرد 2026", "calendar", false, window.ARCHIVE_URL], ["logs", "السجلات", "activity", false, null, "logs"], ["staff", "مراقبة الموظفين", "eye", true], ["trash", "سلة المحذوفات", "trash", true], ["data", "مركز البيانات", "db", true], ["users", "المستخدمون", "shield", "admin"], ["settings", "الإعدادات", "sliders"]];
   function buildShell() {
     const app = $("#app"); if (app.dataset.built) return; app.dataset.built = 1;
     app.innerHTML = `
@@ -96,7 +97,7 @@
   }
   function renderNav() {
     const T = S.totals || {}, admin = A.can("admin");
-    $("#nav").innerHTML = NAV.filter(n => (!n[3] || admin) && (!n[5] || A.can(n[5]))).map(([k, l, i, adm, url]) => url ? `<a href="${esc(url)}" target="_blank" rel="noopener" data-ext="1" title="يفتح موقع الجرد القديم في تبويب جديد">${ic(i)}<span>${l}</span><span style="margin-inline-start:auto;opacity:.6">${ic("ext", "sm")}</span></a>` : `<a href="#/${k}" data-n="${k}">${ic(i)}<span>${l}</span>${k === "customers" && T.late ? `<b class="tag">${T.late}</b>` : ""}${k === "debts" && T.overdueDebts ? `<b class="tag">${T.overdueDebts}</b>` : ""}${k === "churn" && T.churn && T.churn.all ? `<b class="tag">${T.churn.all}</b>` : ""}${k === "expiring" && T.exp && (T.exp.d0 + T.exp.d1) ? `<b class="tag" style="background:var(--warn-bg);color:var(--warn)">${T.exp.d0 + T.exp.d1}</b>` : ""}</a>`).join("") + `<div class="sep"></div><a href="#" id="navOut">${ic("logout")}<span>تسجيل الخروج</span></a>`;
+    $("#nav").innerHTML = NAV.filter(n => (!n[3] || admin) && (!n[5] || A.can(n[5])) && (!n[6] || A.feat(n[6]))).map(([k, l, i, adm, url]) => url ? `<a href="${esc(url)}" target="_blank" rel="noopener" data-ext="1" title="يفتح موقع الجرد القديم في تبويب جديد">${ic(i)}<span>${l}</span><span style="margin-inline-start:auto;opacity:.6">${ic("ext", "sm")}</span></a>` : `<a href="#/${k}" data-n="${k}">${ic(i)}<span>${l}</span>${k === "customers" && T.late ? `<b class="tag">${T.late}</b>` : ""}${k === "debts" && T.overdueDebts ? `<b class="tag">${T.overdueDebts}</b>` : ""}${k === "churn" && T.churn && T.churn.all ? `<b class="tag">${T.churn.all}</b>` : ""}${k === "expiring" && T.exp && (T.exp.d0 + T.exp.d1) ? `<b class="tag" style="background:var(--warn-bg);color:var(--warn)">${T.exp.d0 + T.exp.d1}</b>` : ""}</a>`).join("") + `<div class="sep"></div><a href="#" id="navOut">${ic("logout")}<span>تسجيل الخروج</span></a>`;
     $("#navOut").onclick = e => { e.preventDefault(); logout(); }; markNav();
     const rb = $("#bnav [data-n=\"reports\"]"); if (rb) rb.style.display = A.can("reports") ? "" : "none";
   }
@@ -141,7 +142,7 @@
     const acts = [["إضافة دفعة جديدة", "dollar", () => A.V.paymentForm(), "pay"], ["إضافة زبون جديد", "userplus", () => A.V.customerForm(), "cust"], ["تسجيل دين", "box", () => A.V.debtForm(), "debt"], ["تبديل المظهر", "moon", () => A.setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark")], ["تسجيل الخروج", "logout", logout]];
     const draw = () => {
       const q = inp.value.trim().toLowerCase(); items = [];
-      const pages = NAV.filter(n => (!n[3] || A.can("admin")) && (!n[5] || A.can(n[5])) && (!q || n[1].includes(q))).map(n => ({ sec: "الصفحات", t: n[1], i: n[2], fn: () => (n[4] ? window.open(n[4], "_blank", "noopener") : A.go("#/" + n[0])) }));
+      const pages = NAV.filter(n => (!n[3] || A.can("admin")) && (!n[5] || A.can(n[5])) && (!n[6] || A.feat(n[6])) && (!q || n[1].includes(q))).map(n => ({ sec: "الصفحات", t: n[1], i: n[2], fn: () => (n[4] ? window.open(n[4], "_blank", "noopener") : A.go("#/" + n[0])) }));
       const ac = acts.filter(a => (!a[3] || A.can(a[3])) && (!q || a[0].includes(q))).map(a => ({ sec: "إجراءات", t: a[0], i: a[1], fn: a[2] }));
       const cs = q ? S.allCustomers.filter(c => [c.name, c.nameEn, c.phone, c.address].join(" ").toLowerCase().includes(q)).sort((x, y) => (y._y === S.year) - (x._y === S.year)).slice(0, 8).map(c => ({ sec: "الزبائن", t: c.name, i: "user", s: c._y !== S.year ? "جرد " + c._y : (c.phone || c.address || ""), fn: () => A.go("#/customer/" + c.id) })) : [];
       items = [...cs, ...ac, ...pages]; idx = Math.min(idx, Math.max(0, items.length - 1)); let last = "";
@@ -166,6 +167,7 @@
     if (!S.user || !S.me) return; const raw = location.hash.slice(2), [path, qs] = raw.split("?"), parts = path.split("/"), name = parts[0] || "dashboard";
     const params = Object.fromEntries(new URLSearchParams(qs || "")); params.id = parts[1] ? decodeURIComponent(parts[1]) : undefined;
     const needP = { reports: "reports", logs: "logs", staff: "admin", users: "admin", trash: "admin", data: "admin", expenses: "expenses", closing: "pay" }[name]; if (needP && !A.can(needP)) { A.toast("ليست لديك صلاحية لفتح هذه الصفحة", { type: "warn" }); if (location.hash !== "#/dashboard") { location.hash = "#/dashboard"; return; } }
+    if (name === "closing" && !A.feat("featClosing")) { location.hash = "#/dashboard"; return; }
     const view = A.views[name] || A.views.dashboard; if (A.cur && A.cur.unmount) A.cur.unmount(); A.cur = view;
     A.recompute(); const host = $("#view"); host.innerHTML = ""; view.mount(host, params); if (view.update) view.update();
     $("#pageTitle").textContent = view.title || ""; markNav(); window.scrollTo(0, 0); $("#app").classList.remove("side-open"); closeDD();
@@ -179,6 +181,7 @@
   A.on("sync", renderSync); A.on("notifs", () => S.me && renderTop());
   A.on("role", () => { renderNav(); route(); A.toast("تم تغيير صلاحياتك: " + A.roleLabel(S.me.role), { type: "info" }); });
   A.on("deactivated", () => { A.auth.signOut(); });
+  A.on("kicked", () => { if (S._kicked) return; S._kicked = true; try { sessionStorage.setItem("hn_kicked", "1"); } catch (e) { } A.toast("أنهى المدير جلستك — سيتم تسجيل خروجك الآن", { type: "warn", title: "انتهت الجلسة", ms: 6000 }); setTimeout(() => A.auth.signOut(), 1500); });
   setInterval(() => { if (S.user && S.me) { renderTop(); } }, 60000);
 
   /* ───────────── الدخول/الخروج ───────────── */

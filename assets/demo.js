@@ -168,7 +168,7 @@
     cols.presence.u_sara = { name: "سارة", lastSeen: new TS(Date.now() - 3600000 * 5), online: false };
     cols.meta.bootstrap = { by: "u_admin", at: new TS(Date.now()) };
     cols.meta.settings = {
-      companyName: "Harbnoush Network", companyPhone: "+90 555 000 00 00", companyAddress: "أنطاكيا — هاتاي", defaultCurrency: "USD", activeYear: "2027", invoicePrefix: "HN",
+      companyName: "Harbnoush Network", companyPhone: "+90 555 000 00 00", companyAddress: "أنطاكيا — هاتاي", defaultCurrency: "USD", activeYear: "2027", featClosing: true, featMonthLock: true, alertOffHours: true, invoicePrefix: "HN",
       invoiceFooter: "شكراً لثقتكم بنا — نتمنى لكم تجربة إنترنت سريعة ومستقرة.", staffCanDelete: false, dueDay: 10,
       plans: [{ name: "اقتصادية", speed: "5 Mbps", price: 10, currency: "USD" }, { name: "عادية", speed: "10 Mbps", price: 15, currency: "USD" }, { name: "مميزة", speed: "20 Mbps", price: 25, currency: "USD" }, { name: "بلاتينية", speed: "50 Mbps", price: 40, currency: "USD" }]
     };

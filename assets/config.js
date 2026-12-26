@@ -44,4 +44,4 @@ window.COLS = {
   usage:     "usage",
   logSummaries: "logSummaries"
 };
-window.APP_VERSION = "2027.5";
+window.APP_VERSION = "2027.6";

@@ -118,7 +118,7 @@
 
   /* ───────────────────────── الحالة العامة ───────────────────────── */
   const DEFAULT_SETTINGS = {
-    companyName: "Harbnoush Network", companyPhone: "", companyAddress: "", defaultCurrency: "USD", invoicePrefix: "HN", activeYear: "2027", workStart: 7, workEnd: 23, winbackTemplate: "مرحباً {name} 🌟\nلاحظنا أنك لم تجدّد اشتراك الإنترنت منذ {months} أشهر، ونفتقدك في {company}!\nيسعدنا عودتك — المبلغ المعتاد {amount} فقط.\nنحن بخدمتك دائماً.", remindTemplate: "مرحباً {name} 🌟\nنذكّرك من {company} بأن اشتراك الإنترنت {when}.\nالمبلغ المعتاد: {amount}\nنشكر لك ثقتك بنا.",
+    companyName: "Harbnoush Network", companyPhone: "", companyAddress: "", defaultCurrency: "USD", invoicePrefix: "HN", activeYear: "2027", workStart: 7, workEnd: 23, featClosing: false, featMonthLock: false, alertOffHours: false, winbackTemplate: "مرحباً {name} 🌟\nلاحظنا أنك لم تجدّد اشتراك الإنترنت منذ {months} أشهر، ونفتقدك في {company}!\nيسعدنا عودتك — المبلغ المعتاد {amount} فقط.\nنحن بخدمتك دائماً.", remindTemplate: "مرحباً {name} 🌟\nنذكّرك من {company} بأن اشتراك الإنترنت {when}.\nالمبلغ المعتاد: {amount}\nنشكر لك ثقتك بنا.",
     invoiceFooter: "شكراً لثقتكم بنا.", staffCanDelete: false, dueDay: 10, plans: []
   };
   const S = (A.S = {
@@ -271,7 +271,7 @@
       apply(snap, first); first = false; S.ready[name] = true; A.usage.read(snap.docChanges ? snap.docChanges().length || (snap.empty ? 0 : 0) : 1);
       S.pending = !!(snap.metadata && snap.metadata.hasPendingWrites); S.fromCache = !!(snap.metadata && snap.metadata.fromCache);
       A.emit("sync"); flush();
-    }, err => { console.error("snapshot error", name, err); S.ready[name] = true; if (err && err.code === "permission-denied") A.toast("لا تملك صلاحية قراءة «" + name + "» — راجع قواعد Firestore", { type: "bad" }); flush(); });
+    }, err => { A.logError("snapshot:" + name, err); console.error("snapshot error", name, err); S.ready[name] = true; if (err && err.code === "permission-denied") A.toast("لا تملك صلاحية قراءة «" + name + "» — راجع قواعد Firestore", { type: "bad" }); flush(); });
     unsubs.push(u); return u;
   };
   const docsOf = snap => snap.docs.map(d => ({ id: d.id, ...d.data() }));
@@ -293,10 +293,10 @@
   A.startUsage = () => { clearInterval(A._usageT); A._usageT = setInterval(A.flushUsage, 300000); document.addEventListener("visibilitychange", () => { if (document.hidden) A.flushUsage(); }); window.addEventListener("pagehide", () => { A.flushUsage(); }); };
 
   A.start = () => {
-    S.sessionStart = Date.now(); S.ready = {};
+    S.sessionStart = Date.now(); S.ready = {}; S.epochAtLogin = Number((S.me && S.me.sessionEpoch) || 0); S._kicked = false;
     try { S.notifs = JSON.parse(localStorage.getItem("hn_notifs_" + S.user.uid) || "[]"); } catch (e) { S.notifs = []; }
     sub("customers", col("customers"), s => { S.allCustomers = docsOf(s); });
-    sub("profiles", col("profiles"), s => { S.profiles = docsOf(s); const me = S.profiles.find(p => p.id === S.user.uid); if (me) { const sig0 = S._permSig, sig = me.role + JSON.stringify(me.perms || {}); S.me = me; S._permSig = sig; if (sig0 && sig0 !== sig) A.emit("role"); if (me.active === false) A.emit("deactivated"); } });
+    sub("profiles", col("profiles"), s => { S.profiles = docsOf(s); const me = S.profiles.find(p => p.id === S.user.uid); if (me) { const sig0 = S._permSig, sig = me.role + JSON.stringify(me.perms || {}); S.me = me; S._permSig = sig; if (sig0 && sig0 !== sig) A.emit("role"); if (me.active === false) A.emit("deactivated"); if (Number(me.sessionEpoch || 0) > Number(S.epochAtLogin || 0)) A.emit("kicked"); } });
     sub("presence", col("presence"), s => { S.presence = {}; s.docs.forEach(d => (S.presence[d.id] = d.data())); });
     sub("settings", col("meta").doc("settings"), d => { S.settings = { ...DEFAULT_SETTINGS, ...(d.exists ? d.data() : {}) }; A.subYear(); });
     if (A.can("logs")) A.subLogs(); else S.ready.logs = true;
@@ -351,7 +351,7 @@
 
   /* ───────────────────────── الحضور (من متصل الآن) ───────────────────────── */
   A.startPresence = () => {
-    const beat = () => { if (!S.user) return; col("presence").doc(S.user.uid).set({ name: (S.me && S.me.name) || S.user.email, lastSeen: A.FV().serverTimestamp(), online: !document.hidden }, { merge: true }).catch(() => { }); };
+    const beat = () => { if (!S.user) return; col("presence").doc(S.user.uid).set({ name: (S.me && S.me.name) || S.user.email, lastSeen: A.FV().serverTimestamp(), online: !document.hidden, device: A.deviceLabel() }, { merge: true }).catch(() => { }); };
     beat(); clearInterval(A._pres); A._pres = setInterval(beat, 60000);
     document.addEventListener("visibilitychange", beat);
     window.addEventListener("pagehide", () => { try { col("presence").doc(S.user.uid).set({ online: false, lastSeen: A.FV().serverTimestamp() }, { merge: true }); } catch (e) { } });
@@ -368,7 +368,12 @@
     const b = A.batch(); build(b); if (log) b.set(col("logs").doc(), log);
     const p = b.commit(); p.catch(e => A.writeError(e)); return p;
   };
+  /* ───── سجل أخطاء محلي (يساعد في كشف الخلل قبل التشغيل الفعلي) ───── */
+  A.errs = () => { try { return JSON.parse(localStorage.getItem("hn_errlog") || "[]"); } catch (e) { return []; } };
+  A.logError = (src, e) => { try { const l = A.errs(); l.unshift({ at: Date.now(), src, msg: String((e && (e.message || e.code)) || e).slice(0, 300), code: (e && e.code) || "", where: location.hash }); localStorage.setItem("hn_errlog", JSON.stringify(l.slice(0, 40))); } catch (x) { } };
+  window.addEventListener("error", ev => A.logError("js", ev.error || ev.message)); window.addEventListener("unhandledrejection", ev => A.logError("promise", ev.reason));
   A.writeError = e => {
+    A.logError("write", e);
     console.error(e);
     const m = e && e.code === "permission-denied" ? "ليس لديك صلاحية لهذه العملية" : "تعذّر الحفظ: " + ((e && e.message) || "خطأ غير معروف");
     A.toast(m, { type: "bad", title: "فشلت العملية" });
@@ -444,7 +449,8 @@
   // ----- الدفعات -----
   A.receiptNo = () => { const d = new Date(); return `${S.settings.invoicePrefix || "INV"}-${String(d.getFullYear()).slice(2)}${p2(d.getMonth() + 1)}${p2(d.getDate())}-${Math.floor(1000 + Math.random() * 9000)}`; };
   /** الأشهر المُقفلة: لا يعدّل الموظفون دفعاتها وديونها (المدير يستطيع) */
-  A.isLocked = date => !!S.locks[String(date || "").slice(0, 7)] && !A.can("admin");
+  A.feat = k => !!S.settings[k];
+  A.isLocked = date => A.feat("featMonthLock") && !!S.locks[String(date || "").slice(0, 7)] && !A.can("admin");
   A.lockMsg = "هذا الشهر مُقفل من المدير — لا يمكن إضافة أو تعديل أو حذف سجلاته";
   A.setLock = (month, on) => A.write(b => b.set(col("meta").doc("locks"), { months: { [month]: on ? { by: S.user.uid, byName: (S.me && S.me.name) || "", at: Date.now() } : A.FV().delete() } }, { merge: true }), logBase(on ? "month.lock" : "month.unlock", "system", "", `${on ? "إقفال" : "فتح"} شهر ${A.fmtMonth(month)}`, {}));
   A.savePayment = (id, d) => {
@@ -607,10 +613,71 @@
     await A.logSimple("logs.purge", "system", `تفريغ سجل النشاط الأقدم من ${A.fmtDate(A.localDay(cutoffMs))}: حُذف ${total} سجل${summary ? " (مع حفظ ملخص شهري)" : ""}`, {});
     return total;
   };
+  /* ───── بيانات تجريبية للاختبار على Firebase الحقيقي (تُحذف بزر واحد) ───── */
+  const DEMO_FIRST = ["محمد", "أحمد", "عبد الله", "يوسف", "عمر", "خالد", "حسن", "إبراهيم", "سامر", "طارق", "ليلى", "سلمى", "مريم", "هدى", "رنا", "نور", "زينب", "فاطمة", "بلال", "ماهر"];
+  const DEMO_LAST = ["الأحمد", "الخطيب", "الحلبي", "الشامي", "النجار", "الدمشقي", "القاسم", "الشيخ", "الحموي", "العلي", "درويش", "الصباغ", "الحداد", "الخياط", "المصري", "العمر"];
+  const rndp = a => a[Math.floor(Math.random() * a.length)];
+  A.seedDemoData = async ({ customers = 30, months = 6, debts = true, expenses = true, onProgress } = {}) => {
+    const Y = S.year, ops = [], me = { by: S.user.uid, byName: (S.me && S.me.name) || "" }, TS = A.TS(), stamp0 = Date.now().toString(36);
+    const monthsList = Array.from({ length: Math.max(1, Math.min(12, months)) }, (_, i) => `${Y}-${pad2(i + 1)}`);
+    let nP = 0, nD = 0;
+    for (let i = 0; i < customers; i++) {
+      const id = `demo_${stamp0}_${i}`, name = `${rndp(DEMO_FIRST)} ${rndp(DEMO_LAST)} (تجريبي ${i + 1})`, cur = Math.random() < .6 ? "USD" : Math.random() < .65 ? "TRY" : "SYP", mult = cur === "TRY" ? 32 : cur === "SYP" ? 14000 : 1, price = rndp([10, 15, 25, 40]) * mult, speed = "سرعة " + rndp([1, 1, 2, 3]);
+      ops.push([col("customers").doc(id), { name, nameEn: "", phone: "+90 5" + String(Math.floor(Math.random() * 1e9)).padStart(9, "0").slice(0, 2) + " " + String(Math.floor(1000000 + Math.random() * 8999999)), address: "حي " + (1 + Math.floor(Math.random() * 40)), status: Math.random() < .05 ? "suspended" : "active", startDate: `${Y}-01-01`, renewDay: 1 + Math.floor(Math.random() * 28), notes: "", year: Y, demo: true, ...me, createdAt: TS.fromDate(new Date(`${Y}-01-01T10:00:00`)) }]);
+      const stopAfter = Math.random() < .15 ? Math.floor(Math.random() * monthsList.length) : monthsList.length;   // بعضهم يتوقف عن الدفع (للمتراجعين)
+      monthsList.forEach((m, k) => {
+        if (k >= stopAfter || Math.random() < .08) return;
+        const day = 1 + Math.floor(Math.random() * 27), date = `${m}-${pad2(day)}`, uid = S.user.uid, base = { customerId: id, customerName: name, speed, date, period: m, months: 1, method: Math.random() < .7 ? "cash" : "shamcash", note: "", year: Y, demo: true, ...me, createdAt: TS.fromDate(new Date(date + "T12:00:00")) };
+        if (Math.random() < .05) { const g = `demo_g_${stamp0}_${i}_${k}`, rc = `${S.settings.invoicePrefix || "HN"}-DEMO-${i}${k}`; ops.push([col("payments").doc(`demo_p_${stamp0}_${i}_${k}_a`), { ...base, amount: price / 2, currency: cur, receipt: rc, group: g }]); ops.push([col("payments").doc(`demo_p_${stamp0}_${i}_${k}_b`), { ...base, amount: cur === "USD" ? 120 : 5, currency: cur === "USD" ? "TRY" : "USD", receipt: rc, group: g }]); nP += 2; }
+        else { ops.push([col("payments").doc(`demo_p_${stamp0}_${i}_${k}`), { ...base, amount: price, currency: cur, receipt: `${S.settings.invoicePrefix || "HN"}-D${i}-${k}` }]); nP++; }
+      });
+      if (debts && Math.random() < .15) { const amt = rndp([12, 20, 35]) * mult, paid = Math.random() < .4 ? Math.round(amt / 2) : 0, dt = `${monthsList[0]}-${pad2(1 + Math.floor(Math.random() * 25))}`; ops.push([col("debts").doc(`demo_d_${stamp0}_${i}`), { customerId: id, customerName: name, category: rndp(["cable", "equipment", "router", "service"]), title: rndp(["كبل شبكة 30م", "راوتر TP-Link", "قطعة وصل", "أجرة تمديد"]), amount: amt, currency: cur, paid, status: paid ? "partial" : "open", date: dt, dueDate: "", note: "", settlements: paid ? [{ amount: paid, date: dt, by: S.user.uid, byName: me.byName, note: "" }] : [], year: Y, demo: true, ...me, createdAt: TS.fromDate(new Date(dt + "T12:00:00")) }]); nD++; }
+    }
+    let nE = 0; if (expenses) [["راتب موظف", "salary", 300], ["إيجار المكتب", "rent", 150], ["كبل ومعدات", "equipment", 90], ["كهرباء ومولدة", "power", 60], ["اشتراك سعات", "bandwidth", 400], ["صيانة", "maintenance", 45]].forEach(([t, cat, amt], k) => { ops.push([col("expenses").doc(`demo_e_${stamp0}_${k}`), { title: t + " (تجريبي)", category: cat, amount: amt, currency: "USD", date: `${monthsList[k % monthsList.length]}-05`, note: "", year: Y, demo: true, ...me, createdAt: TS.fromDate(new Date(`${monthsList[k % monthsList.length]}-05T12:00:00`)) }]); nE++; });
+    for (let i = 0; i < ops.length; i += 400) { const b = A.batch(); ops.slice(i, i + 400).forEach(([r, d]) => b.set(r, d)); await b.commit(); if (onProgress) onProgress(Math.min(i + 400, ops.length), ops.length); }
+    await A.logSimple("data.demo", "system", `إنشاء بيانات تجريبية: ${customers} زبون، ${nP} دفعة، ${nD} دين، ${nE} مصروف`, {});
+    return { customers, payments: nP, debts: nD, expenses: nE, total: ops.length };
+  };
+  A.demoCounts = async () => { const out = {}; for (const k of ["customers", "payments", "debts", "expenses"]) out[k] = await A.countDocs(k, [["demo", "==", true]]).catch(() => 0); return out; };
+  A.purgeDemoData = async onProgress => {
+    let total = 0;
+    for (const k of ["payments", "debts", "expenses", "customers"]) for (;;) { const s = await col(k).where("demo", "==", true).limit(400).get(); A.usage.read(s.size); if (s.empty) break; const b = A.batch(); s.docs.forEach(d => b.delete(d.ref)); await b.commit(); total += s.size; if (onProgress) onProgress(total); if (s.size < 400) break; }
+    for (;;) { const s = await col("trash").where("data.demo", "==", true).limit(400).get(); A.usage.read(s.size); if (s.empty) break; const b = A.batch(); s.docs.forEach(d => b.delete(d.ref)); await b.commit(); total += s.size; if (s.size < 400) break; }
+    await A.logSimple("data.demo", "system", `حذف البيانات التجريبية (${total} سجل)`, {}); return total;
+  };
+  /** فحص ذاتي حيّ: ينفّذ عمليات حقيقية بصلاحية المدير ويتأكد من القواعد والاستماع والتزامن ثم ينظّف */
+  A.selfTest = async onStep => {
+    const out = [], sl = ms => new Promise(r => setTimeout(r, ms)), until = async (f, ms = 8000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (f()) return true; await sl(80); } return false; };
+    const created = { customers: [], payments: [], debts: [], expenses: [] }, T = {};
+    const step = async (name, fn) => { const t0 = performance.now(); try { const note = await fn(); out.push({ name, ok: true, ms: Math.round(performance.now() - t0), note: note || "" }); } catch (e) { A.logError("selftest:" + name, e); out.push({ name, ok: false, ms: Math.round(performance.now() - t0), err: (e.code === "permission-denied" ? "رفضت القواعد العملية (permission-denied) — تأكد من نشر firestore.rules الجديد. " : "") + (e.message || e.code || String(e)) }); } if (onStep) onStep(out.slice()); };
+    const mark = async (coll, id) => { await col(coll).doc(id).update({ demo: true, selftest: true }); created[coll].push(id); };
+    await step("الدور والصلاحيات (مدير)", async () => { if (!A.can("admin")) throw new Error("الحساب الحالي ليس مديراً"); return "مدير ✔"; });
+    await step("قراءة الإعدادات وسنة العمل", async () => { if (!S.ready.settings) throw new Error("الإعدادات لم تُحمَّل"); return `السنة ${S.year} • العملة ${A.defCur()}`; });
+    await step("إنشاء زبون", async () => { const id = A.saveCustomer(null, { name: "زبون فحص ذاتي " + Date.now().toString(36), phone: "", address: "", status: "active", startDate: A.today() }); T.c = id; if (!(await until(() => S.cMap[id]))) throw new Error("لم يظهر الزبون في القائمة بعد الحفظ (الاستماع اللحظي)"); await mark("customers", id); return "ظهر لحظياً ✔"; });
+    await step("تسجيل دفعة عادية", async () => { const id = A.savePayment(null, { customerId: T.c, amount: 11, currency: "USD", date: A.today(), period: A.monthKey(), months: 1, method: "cash", speed: "", note: "فحص" }); T.p = id; if (!(await until(() => S.allPayments.some(p => p.id === id)))) throw new Error("الدفعة لم تظهر"); await mark("payments", id); return "✔"; });
+    await step("دفعة مشتركة بعملتين", async () => { const ids = A.savePaymentSplit({ customerId: T.c, date: A.today(), period: A.monthKey(), months: 1, method: "cash", speed: "", note: "" }, [{ amount: 5, currency: "USD" }, { amount: 100, currency: "TRY" }]); if (!(await until(() => ids.every(i => S.allPayments.some(p => p.id === i))))) throw new Error("الدفعتان لم تظهرا"); for (const i of ids) await mark("payments", i); return "إيصال واحد ✔"; });
+    await step("تعديل دفعة", async () => { A.savePayment(T.p, { customerId: T.c, amount: 12, currency: "USD", date: A.today(), period: A.monthKey(), months: 1, method: "cash", speed: "", note: "فحص" }); if (!(await until(() => (S.allPayments.find(p => p.id === T.p) || {}).amount === 12))) throw new Error("التعديل لم يصل"); return "✔"; });
+    await step("دين + تسديد جزئي", async () => { const id = A.saveDebt(null, { customerId: T.c, category: "cable", title: "دين فحص", amount: 20, currency: "USD", date: A.today(), dueDate: "", note: "" }); if (!(await until(() => S.allDebts.some(d => d.id === id)))) throw new Error("الدين لم يظهر"); await mark("debts", id); A.settleDebt(id, 8, "فحص", A.today()); if (!(await until(() => (S.allDebts.find(d => d.id === id) || {}).paid === 8))) throw new Error("التسديد لم يصل"); return "مسدّد 8 من 20 ✔"; });
+    await step("مصروف", async () => { if (!A.can("expenses")) throw new Error("صلاحية المصاريف غير متاحة"); const id = A.saveExpense(null, { title: "مصروف فحص", category: "other", amount: 3, currency: "USD", date: A.today(), note: "" }); if (!(await until(() => S.expenses.some(e => e.id === id)))) throw new Error("المصروف لم يظهر"); await mark("expenses", id); return "✔"; });
+    await step("حذف دفعة → السلة → استعادة", async () => { const id = A.savePayment(null, { customerId: T.c, amount: 2, currency: "USD", date: A.today(), period: A.monthKey(), months: 1, method: "cash", speed: "", note: "سلة" }); await until(() => S.allPayments.some(p => p.id === id)); await mark("payments", id); A.deletePayment(id); if (!(await until(() => !S.allPayments.some(p => p.id === id)))) throw new Error("الحذف لم يصل"); const tr = (await col("trash").where("origId", "==", id).get()).docs[0]; if (!tr) throw new Error("لم تُنشأ نسخة في السلة"); await A.restoreTrash({ id: tr.id, ...tr.data() }); if (!(await until(() => S.allPayments.some(p => p.id === id)))) throw new Error("الاستعادة لم تصل"); return "حُذفت ثم استُعيدت ✔"; });
+    await step("سجل النشاط", async () => { const l = await A.fetchLogs(Date.now() - 600000, 200); if (!l.some(x => x.customerId === T.c)) throw new Error("عمليات الفحص لم تُسجَّل في السجل"); return `${l.length} سجل حديث ✔`; });
+    await step("العدّ بالتجميع (مركز البيانات)", async () => { const n = await A.countDocs("customers"); if (!(n >= 1)) throw new Error("عدّ غير صالح"); return `${n} زبون`; });
+    await step("تذكير التجديد", async () => { await A.markReminded(S.cMap[T.c]); return "✔"; });
+    await step("عدّاد الاستخدام", async () => { A.usage.read(1); await A.flushUsage(); return "✔"; });
+    await step("تنظيف بيانات الفحص", async () => { const refs = []; created.payments.forEach(i => refs.push(col("payments").doc(i))); created.debts.forEach(i => refs.push(col("debts").doc(i))); created.expenses.forEach(i => refs.push(col("expenses").doc(i))); created.customers.forEach(i => refs.push(col("customers").doc(i))); const tr = await col("trash").where("data.selftest", "==", true).get(); tr.docs.forEach(d => refs.push(d.ref)); for (let i = 0; i < refs.length; i += 400) { const b = A.batch(); refs.slice(i, i + 400).forEach(r => b.delete(r)); await b.commit(); } return `حُذف ${refs.length} سجل فحص`; });
+    return out;
+  };
+  A.errorReport = () => { const L = A.errs(), me = S.me || {}; return ["تقرير النظام — " + new Date().toLocaleString("ar"), `الإصدار: ${window.APP_VERSION} • المتصفح: ${A.deviceLabel()} • الدور: ${me.role || "?"} • سنة العمل: ${S.year}`, `البيانات: ${S.allCustomers.length} زبون • ${S.payments.length} دفعة • ${S.debts.length} دين`, `الصفحة: ${location.hash}`, "", L.length ? "آخر الأخطاء:" : "لا أخطاء مسجّلة", ...L.map(e => `- [${new Date(e.at).toLocaleTimeString("ar")}] ${e.src}: ${e.msg} ${e.code ? "(" + e.code + ")" : ""} @ ${e.where}`)].join("\n"); };
   A.deviceLabel = () => {
     const u = navigator.userAgent, os = /Android/i.test(u) ? "أندرويد" : /iPhone|iPad/i.test(u) ? "آيفون/آيباد" : /Windows/i.test(u) ? "ويندوز" : /Mac/i.test(u) ? "ماك" : /Linux/i.test(u) ? "لينكس" : "جهاز";
     const br = /Edg\//.test(u) ? "Edge" : /OPR\//.test(u) ? "Opera" : /Chrome\//.test(u) ? "Chrome" : /Firefox\//.test(u) ? "Firefox" : /Safari\//.test(u) ? "Safari" : "";
     return br ? `${os} • ${br}` : os;
+  };
+  /** إنهاء جلسات موظف على كل أجهزته (يعمل فوراً للمتصفحات المفتوحة)؛ للمدير فقط. الحماية القوية: تعطيل الحساب */
+  A.endSessions = async uids => {
+    uids = [].concat(uids); const ps = S.profiles.filter(p => uids.includes(p.id) && p.id !== S.user.uid); if (!ps.length) return 0;
+    await A.write(b => ps.forEach(p => b.update(col("profiles").doc(p.id), { sessionEpoch: A.FV().increment(1), sessionsEndedAt: A.FV().serverTimestamp(), sessionsEndedBy: S.user.uid })), logBase("user.kick", "user", ps[0].id, `إنهاء جلسات ${ps.map(p => "«" + p.name + "»").join("، ")} عن بُعد`, {}));
+    return ps.length;
   };
   A.logSession = kind => A.logSimple(kind === "in" ? "auth.login" : "auth.logout", "auth", (kind === "in" ? "فتح الموقع من " : "تسجيل الخروج من ") + A.deviceLabel(), { device: A.deviceLabel() });
   /** سجل نشاط لفترة محددة (للوحة مراقبة الموظفين) */
